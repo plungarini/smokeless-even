@@ -28,6 +28,8 @@ export function instantiateLayout(layout: HudLayoutDescriptor, textContents: Rec
 		),
 		listObject: layout.listObject,
 		imageObject: layout.imageObject,
+		// Always forwarded: a rebuild without menuObject would clear the menu.
+		menuObject: layout.menu,
 	};
 }
 
@@ -42,6 +44,7 @@ export function createGhostEventDescriptor(containerID: number, containerName: s
 		paddingLength: 0,
 		borderWidth: 0,
 		isEventCapture: 1,
+		zOrderIndex: 0,
 	};
 }
 

@@ -16,7 +16,6 @@ import { Router, type ViewKey } from './glasses/router';
 import { HudSession } from './glasses/session';
 import { HistoryView } from './glasses/screens/history/history-view';
 import { HomeView } from './glasses/screens/home/home-view';
-import { MenuView } from './glasses/screens/menu/menu-view';
 import { StatsView } from './glasses/screens/stats/stats-view';
 import type { AppTab } from './features/smokeless/ui/types';
 
@@ -43,7 +42,6 @@ async function main(): Promise<void> {
 	const homeView = new HomeView();
 	const statsView = new StatsView();
 	const historyView = new HistoryView();
-	const menuView = new MenuView(bridge);
 
 	const initialKey = TAB_TO_VIEW[appStore.getState().tab] ?? 'home';
 	const router = new Router(
@@ -51,33 +49,25 @@ async function main(): Promise<void> {
 			home: homeView,
 			stats: statsView,
 			history: historyView,
-			menu: menuView,
 		},
 		initialKey,
 	);
 
-	// Give each view access to the router so they can push/pop/reset directly.
-	homeView.setRouter(router);
-	statsView.setRouter(router);
-	historyView.setRouter(router);
-	menuView.setRouter(router);
 
 	initRenderLoop(session, router);
 	initEventDispatcher(bridge, router);
 
 	// ── Store→router tab sync ────────────────────────────────────────
 	// When the web UI changes tab (or the store navigation actions fire),
-	// move the router to match. Menu is an overlay — don't touch it unless
-	// the tab actually differs AND menu is open AND the user has clearly
-	// navigated elsewhere (the menu's own handler uses `router.reset` so
-	// that path is already covered).
+	// move the router to match. The glasses menu navigates via `router.reset`
+	// itself, so that path is already covered.
 	let lastTab: AppState['tab'] = appStore.getState().tab;
 	appStore.subscribe(() => {
 		const state = appStore.getState();
 		if (state.tab !== lastTab) {
 			lastTab = state.tab;
 			const target = TAB_TO_VIEW[state.tab];
-			if (target && router.currentKey !== 'menu' && router.currentKey !== target) {
+			if (target && router.currentKey !== target) {
 				router.reset(target);
 			}
 		}

@@ -4,24 +4,20 @@ import { selectActiveHistoryDay } from '../../../app/selectors';
 import { computeWeightedIntervalForDay } from '../../../domain/calculations';
 import type { HudHistoryDaySummary } from '../../../domain/types';
 import { formatDurationClock } from '../../../lib/time';
-import type { Router, View, ViewKey } from '../../router';
+import type { View, ViewKey } from '../../router';
 import type { HudLayoutDescriptor } from '../../types';
 import { alignRow, centerLine } from '../../utils';
-import { ROOT_LAYOUT, buildFooter, buildHeader } from '../shared-shell';
+import { buildFooter, buildHeader, rootLayout } from '../shared-shell';
 
 // body container: 576 wide, paddingLength 15, borderWidth 1 → inner = 544px
 const BODY_INNER_WIDTH_PX = 544;
 
+const LAYOUT = rootLayout('history');
+
 export class HistoryView implements View {
 	readonly key: ViewKey = 'history';
-	private router: Router | null = null;
-
-	setRouter(router: Router): void {
-		this.router = router;
-	}
-
 	layout(): HudLayoutDescriptor {
-		return ROOT_LAYOUT;
+		return LAYOUT;
 	}
 
 	contents(): Record<string, string> {
@@ -39,10 +35,6 @@ export class HistoryView implements View {
 
 	handleEvent(event: EvenHubEvent): void {
 		const type = event.textEvent?.eventType ?? event.sysEvent?.eventType ?? event.listEvent?.eventType;
-		if (type === OsEventTypeList.DOUBLE_CLICK_EVENT) {
-			this.router?.push('menu');
-			return;
-		}
 		if (type === OsEventTypeList.SCROLL_TOP_EVENT) {
 			appStore.stepHistoryDay(-1);
 			return;

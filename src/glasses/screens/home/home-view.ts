@@ -3,14 +3,16 @@ import { selectLastSmokeAt } from '../../../app/selectors';
 import { appStore } from '../../../app/store';
 import { startHomeTimer, stopHomeTimer } from '../../home-timer';
 import { scheduleRender } from '../../render-loop';
-import type { Router, View, ViewKey } from '../../router';
+import type { View, ViewKey } from '../../router';
 import type { HudLayoutDescriptor } from '../../types';
 import { alignRow, centerLine, truncate } from '../../utils';
-import { ROOT_LAYOUT, buildFooter, buildHeader } from '../shared-shell';
+import { buildFooter, buildHeader, rootLayout } from '../shared-shell';
 
 // body container: width 576, paddingLength 15, borderWidth 1
 // inner width = 576 - 2*(15+1) = 544
 const BODY_INNER_WIDTH_PX = 544;
+
+const LAYOUT = rootLayout('home');
 
 type VisualMode = 'idle' | 'logging' | 'success' | 'error';
 
@@ -41,17 +43,12 @@ function formatSmokeFreeClock(lastSmokeAt: Date | null, now: Date): string {
 export class HomeView implements View {
 	readonly key: ViewKey = 'home';
 
-	private router: Router | null = null;
 	private visual: VisualState = { mode: 'idle', message: null, todayCount: null };
 	private visualClearTimer: ReturnType<typeof setTimeout> | null = null;
 	private logInFlight = false;
 
-	setRouter(router: Router): void {
-		this.router = router;
-	}
-
 	layout(): HudLayoutDescriptor {
-		return ROOT_LAYOUT;
+		return LAYOUT;
 	}
 
 	contents(): Record<string, string> {
@@ -93,12 +90,7 @@ export class HomeView implements View {
 	handleEvent(event: EvenHubEvent): void {
 		const type = event.textEvent?.eventType ?? event.sysEvent?.eventType;
 
-		// DOUBLE_CLICK always wins — check it first so the phantom CLICK that
-		// firmware emits after a double-tap doesn't mis-route to logSmoke.
-		if (type === OsEventTypeList.DOUBLE_CLICK_EVENT) {
-			this.router?.push('menu');
-			return;
-		}
+		// Double tap (system exit) and menu selections are handled before views see the event.
 		if (type === OsEventTypeList.CLICK_EVENT || type === undefined) {
 			void this.triggerLogSmoke();
 		}

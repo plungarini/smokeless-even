@@ -1,4 +1,4 @@
-import type { ImageContainerProperty, ListContainerProperty } from '@evenrealities/even_hub_sdk';
+import type { ImageContainerProperty, ListContainerProperty, MenuContainerProperty } from '@evenrealities/even_hub_sdk';
 
 /** One of the three root "tabs" the HUD can display. */
 export type HudRootRoute = 'home' | 'stats' | 'history';
@@ -16,6 +16,10 @@ export interface HudTextDescriptor {
 	borderRadius?: number;
 	borderColor?: number;
 	isEventCapture?: number;
+	/** Stacking order. All containers on a page must set it; values are unique. */
+	zOrderIndex: number;
+	/** Text brightness 0-4 (omit = device default 4). */
+	textColor?: number;
 }
 
 /**
@@ -28,6 +32,8 @@ export interface HudLayoutDescriptor {
 	textDescriptors: HudTextDescriptor[];
 	listObject?: ListContainerProperty[];
 	imageObject?: ImageContainerProperty[];
+	/** Contextual menu. Re-sent on every create/rebuild: omitting it on a rebuild clears it. */
+	menu?: MenuContainerProperty;
 }
 
 /** The tuple a view hands to the render loop: layout plus text contents. */

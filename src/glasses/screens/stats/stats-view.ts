@@ -1,23 +1,19 @@
 import { OsEventTypeList, type EvenHubEvent } from '@evenrealities/even_hub_sdk';
 import { selectHudStatsSummaries } from '../../../app/selectors';
 import { appStore } from '../../../app/store';
-import type { Router, View, ViewKey } from '../../router';
+import type { View, ViewKey } from '../../router';
 import type { HudLayoutDescriptor } from '../../types';
 import { centerLine, padToWidth } from '../../utils';
-import { ROOT_LAYOUT, buildFooter, buildHeader } from '../shared-shell';
+import { buildFooter, buildHeader, rootLayout } from '../shared-shell';
 
 const BODY_INNER_WIDTH_PX = 544;
 
+const LAYOUT = rootLayout('stats');
+
 export class StatsView implements View {
 	readonly key: ViewKey = 'stats';
-	private router: Router | null = null;
-
-	setRouter(router: Router): void {
-		this.router = router;
-	}
-
 	layout(): HudLayoutDescriptor {
-		return ROOT_LAYOUT;
+		return LAYOUT;
 	}
 
 	contents(): Record<string, string> {
@@ -60,10 +56,6 @@ export class StatsView implements View {
 
 	handleEvent(event: EvenHubEvent): void {
 		const type = event.textEvent?.eventType ?? event.sysEvent?.eventType;
-		if (type === OsEventTypeList.DOUBLE_CLICK_EVENT) {
-			this.router?.push('menu');
-			return;
-		}
 		if (type === OsEventTypeList.CLICK_EVENT || type === undefined) {
 			appStore.cycleStatsPeriod();
 		}

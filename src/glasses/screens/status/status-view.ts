@@ -1,5 +1,6 @@
 import type { HudPhase } from '../../../domain/types';
 import { HUD_HEIGHT, HUD_WIDTH } from '../../constants';
+import { statusMenu } from '../../menus';
 import type { HudLayoutDescriptor, HudRenderState } from '../../types';
 import { buildStatusBox } from '../../utils';
 
@@ -15,6 +16,7 @@ const STATUS_LAYOUT: HudLayoutDescriptor = {
 			height: HUD_HEIGHT - 108,
 			paddingLength: 8,
 			isEventCapture: 0,
+			zOrderIndex: 0,
 		},
 		{
 			containerID: 2,
@@ -25,8 +27,11 @@ const STATUS_LAYOUT: HudLayoutDescriptor = {
 			height: HUD_HEIGHT,
 			paddingLength: 4,
 			isEventCapture: 1,
+			zOrderIndex: 1,
 		},
 	],
+	// Nothing to navigate yet, but the user must always be able to leave.
+	menu: statusMenu(),
 };
 
 /**

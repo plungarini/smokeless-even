@@ -1,7 +1,7 @@
 import type { EvenHubEvent } from '@evenrealities/even_hub_sdk';
 import type { HudLayoutDescriptor } from './types';
 
-export type ViewKey = 'home' | 'stats' | 'history' | 'menu';
+export type ViewKey = 'home' | 'stats' | 'history';
 
 /**
  * Base interface every routed glasses screen implements.

@@ -12,7 +12,7 @@ Because it runs on G2 glasses, you can log a cigarette the moment you finish it 
 
 ## Key Features
 
-- **Instant Glass Logging** — Single-tap the glasses frame to record a cigarette. Double-tap opens the HUD menu.
+- **Instant Glass Logging** — Single-tap the glasses frame to record a cigarette. Double-tap exits (system confirmation). Tap then long-press opens the context menu: Undo last log (Home), Week/Month/Year (Stats), Today (History), the three screens, and Close.
 - **Live Cessation Timer** — A real-time clock shows how long it has been since your last smoke, right on the glasses display.
 - **Cessation Records** — Tracks today's longest smoke-free period and your all-time personal best.
 - **Rich Statistics** — Weighted daily averages, week/month/year breakdowns, and trend comparisons on the phone UI.
@@ -27,7 +27,7 @@ Because it runs on G2 glasses, you can log a cigarette the moment you finish it 
 1. **Onboarding** — On first launch, choose _Local_ (device-only) or _Google_ (cloud sync). Google sign-in uses a temporary pairing code and a secure external linker page, so you never enter credentials inside the WebView.
 2. **Home** — The glasses HUD shows today's count and a live timer since your last cigarette. The phone WebView mirrors this with larger visuals and your longest cessation records.
 3. **Log a Smoke** — Tap the glasses frame once. The HUD briefly confirms the log, then returns to the timer. You can also log from the phone UI or add a past entry via History.
-4. **Menu** — Double-tap the frame to open the glasses menu, then scroll and click to switch between Home, Stats, and History views.
+4. **Menu** — Tap then long-press the frame to open the glasses context menu and switch between Home, Stats, and History, undo an accidental log, or close the app.
 5. **Stats & History** — Open these on the phone for detailed charts, calendar browsing, and data export.
 
 ## Tech Stack

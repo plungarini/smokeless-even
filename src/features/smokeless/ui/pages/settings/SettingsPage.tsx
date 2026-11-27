@@ -27,7 +27,7 @@ export function SettingsPage(props: Props) {
 				effectiveGoogleEmail={props.effectiveGoogleEmail}
 			/>
 			<EvenAccountCard userDocument={props.userDocument} evenName={props.evenName} />
-			<DebugLogsCard />
+			{import.meta.env.DEV && <DebugLogsCard />}
 			<ActionsCard
 				onExport={props.onExport}
 				onSignOut={props.onSignOut}

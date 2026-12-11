@@ -1,6 +1,5 @@
 import type { HudPhase } from '../../../domain/types';
 import { HUD_HEIGHT, HUD_WIDTH } from '../../constants';
-import { statusMenu } from '../../menus';
 import type { HudLayoutDescriptor, HudRenderState } from '../../types';
 import { buildStatusBox } from '../../utils';
 
@@ -30,8 +29,6 @@ const STATUS_LAYOUT: HudLayoutDescriptor = {
 			zOrderIndex: 1,
 		},
 	],
-	// Nothing to navigate yet, but the user must always be able to leave.
-	menu: statusMenu(),
 };
 
 /**

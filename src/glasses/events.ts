@@ -27,13 +27,8 @@ function undoLastLog(): void {
 	void appStore.deleteEntry(last.id);
 }
 
-function handleMenuSelection(itemID: number, router: Router, bridge: EvenAppBridge): void {
-	if (itemID === MENU_ID.close) {
-		closeApp(bridge);
-		return;
-	}
-
-	// Everything except Close needs a loaded account; the status screens only offer Close.
+function handleMenuSelection(itemID: number, router: Router): void {
+	// Menu actions need a loaded account (status screens have no menu).
 	if (appStore.getState().phase !== 'ready') return;
 
 	const view = MENU_ID_TO_VIEW[itemID];
@@ -73,7 +68,7 @@ export function initEventDispatcher(bridge: EvenAppBridge, router: Router): void
 			// views never mistake them for a tap.
 			const menuItemID = event.menuItemClickEvent?.itemID;
 			if (menuItemID !== undefined) {
-				handleMenuSelection(menuItemID, router, bridge);
+				handleMenuSelection(menuItemID, router);
 				return;
 			}
 

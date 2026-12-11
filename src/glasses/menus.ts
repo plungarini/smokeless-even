@@ -1,6 +1,6 @@
 // menus.ts - Native contextual menus (tap, then long press) per glasses screen.
 // Order: page-specific actions first, then every screen (selecting the current one is a
-// no-op), then Close last (the OS does not add a close row on device).
+// no-op). The OS adds its own Close row, so the app does not.
 // A menu only changes on page rebuild, so each screen has its own layout key.
 
 import { MenuContainerProperty, MenuItemProperty } from '@evenrealities/even_hub_sdk';
@@ -17,7 +17,6 @@ export const MENU_ID = {
 	statsMonth: 21,
 	statsYear: 22,
 	historyToday: 30,
-	close: 99,
 } as const;
 
 const PAGES: Array<{ view: ViewKey; id: number; label: string }> = [
@@ -33,8 +32,6 @@ export const MENU_ID_TO_VIEW: Record<number, ViewKey> = Object.fromEntries(
 
 const item = (itemName: string, itemID: number) => new MenuItemProperty({ itemName, itemID });
 
-const closeItem = () => item('Close', MENU_ID.close);
-
 function actionsFor(view: ViewKey): MenuItemProperty[] {
 	switch (view) {
 		case 'home':
@@ -48,11 +45,6 @@ function actionsFor(view: ViewKey): MenuItemProperty[] {
 
 export function menuFor(view: ViewKey): MenuContainerProperty {
 	return new MenuContainerProperty({
-		menuItems: [...actionsFor(view), ...PAGES.map((p) => item(p.label, p.id)), closeItem()],
+		menuItems: [...actionsFor(view), ...PAGES.map((p) => item(p.label, p.id))],
 	});
-}
-
-/** Boot / onboarding / blocked screens: nothing to navigate, but the user can always leave. */
-export function statusMenu(): MenuContainerProperty {
-	return new MenuContainerProperty({ menuItems: [closeItem()] });
 }

@@ -1,8 +1,12 @@
-@import url('https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700;800&family=DM+Serif+Display:ital@0;1&family=IBM+Plex+Sans:wght@400;500;600&display=swap');
-@import 'tailwindcss';
+@import 'tailwindcss' source(none);
 @import 'even-toolkit/web/theme-dark.css';
 @import 'even-toolkit/web/typography.css';
 @import 'even-toolkit/web/utilities.css';
 
-@source "../../node_modules/even-toolkit/dist/web/**/*.js";
+/* Auto-detection is off: only the toolkit components in use are scanned. Importing another one means
+   adding it here, or its classes are missing. */
+@source "../../node_modules/even-toolkit/dist/web/components/badge.js";
+@source "../../node_modules/even-toolkit/dist/web/components/button.js";
+@source "../../node_modules/even-toolkit/dist/web/components/card.js";
+@source "../../node_modules/even-toolkit/dist/web/components/loading.js";
 @source "../**/*.{ts,tsx}";

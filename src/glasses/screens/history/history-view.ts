@@ -1,36 +1,25 @@
 import { OsEventTypeList, type EvenHubEvent } from '@evenrealities/even_hub_sdk';
-import { appStore } from '../../../app/store';
 import { selectActiveHistoryDay } from '../../../app/selectors';
-import { computeWeightedIntervalForDay } from '../../../domain/calculations';
-import type { HudHistoryDaySummary } from '../../../domain/types';
-import { formatDurationClock } from '../../../lib/time';
+import { appStore } from '../../../app/store';
 import type { View, ViewKey } from '../../router';
-import type { HudLayoutDescriptor } from '../../types';
-import { alignRow, centerLine } from '../../utils';
-import { buildFooter, buildHeader, rootLayout } from '../shared-shell';
-
-// body container: 576 wide, paddingLength 15, borderWidth 1 → inner = 544px
-const BODY_INNER_WIDTH_PX = 544;
-
-const LAYOUT = rootLayout('history');
+import type { HudContents, HudLayoutDescriptor } from '../../types';
+import { buildHistoryContents } from './history-hud';
+import { HISTORY_LAYOUT } from './history-layout';
 
 export class HistoryView implements View {
 	readonly key: ViewKey = 'history';
+
 	layout(): HudLayoutDescriptor {
-		return LAYOUT;
+		return HISTORY_LAYOUT;
 	}
 
-	contents(): Record<string, string> {
+	contents(): HudContents {
 		const state = appStore.getState();
-		const selectedDay = selectActiveHistoryDay(state);
-		const now = new Date();
-
-		return {
-			header: buildHeader(now),
-			body: buildHistoryBody(state.selectedHistoryDay, selectedDay),
-			footer: buildFooter('history'),
-			shield: ' ',
-		};
+		return buildHistoryContents({
+			now: new Date(),
+			dayKey: state.selectedHistoryDay,
+			entries: selectActiveHistoryDay(state)?.entries ?? [],
+		});
 	}
 
 	handleEvent(event: EvenHubEvent): void {
@@ -47,42 +36,4 @@ export class HistoryView implements View {
 			appStore.resetHistoryDayToToday();
 		}
 	}
-}
-
-function buildHistoryBody(selectedDayKey: string | null, selectedDay: HudHistoryDaySummary | null): string {
-	const row = (label: string, value: string | number) =>
-		alignRow(`- ${label}`, `${value}`, BODY_INNER_WIDTH_PX);
-	const displayDate = selectedDay?.date ?? (selectedDayKey ? parseDayKey(selectedDayKey) : new Date());
-	const footer = centerLine('Scroll days  •  Click today', BODY_INNER_WIDTH_PX);
-
-	if (!selectedDay) {
-		return `${centerLine(formatHistoryDay(displayDate), BODY_INNER_WIDTH_PX)}\n\n${row('Total smoked', 0)}\n${row('Avg interval', '--:--:--')}\n\n${footer}`;
-	}
-
-	const weightedInterval = computeWeightedIntervalForDay(selectedDay.entries);
-	const averageIntervalLabel = weightedInterval === null ? '--:--:--' : formatDurationClock(weightedInterval);
-	return `${centerLine(formatHistoryDay(selectedDay.date), BODY_INNER_WIDTH_PX)}\n\n${row('Total smoked', selectedDay.count)}\n${row('Avg interval', averageIntervalLabel)}\n\n${footer}`;
-}
-
-function formatHistoryDay(date: Date): string {
-	const str = date.toLocaleDateString('en-US', {
-		weekday: 'short',
-		month: 'short',
-		day: 'numeric',
-		year: 'numeric',
-	});
-
-	const now = new Date();
-	const normalised = new Date(date);
-	normalised.setHours(0, 0, 0, 0);
-	now.setHours(0, 0, 0, 0);
-
-	const diff = normalised.getTime() - now.getTime();
-	const indicator = diff < 0 ? '<' : diff > 0 ? '>' : '•';
-
-	return `${indicator}   ${str}`;
-}
-
-function parseDayKey(dayKey: string): Date {
-	return new Date(`${dayKey}T00:00:00`);
 }

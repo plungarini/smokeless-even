@@ -1,7 +1,12 @@
+import { rmSync } from 'node:fs';
 import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
 import { defineConfig } from 'vite';
 import type { PluginOption } from 'vite';
+import { packFontTables } from './scripts/pack-font-tables';
+
+const NOTICE =
+  '/*! Includes Firebase, idb (Apache-2.0, ISC) (c) Google LLC and Jake Archibald; React (MIT) (c) Meta; pako, UPNG.js, tailwind-merge, clsx (MIT); class-variance-authority (Apache-2.0). */';
 
 // Force a full page reload on any src/ change during dev. Module-level
 // singletons (appStore, pageCreated, bootstrapPromise) must reset in lockstep
@@ -17,9 +22,30 @@ const evenHudFullReload = (): PluginOption => ({
   },
 });
 
+/** Pretext's CJK width table, a fifth of the size and measuring the same. */
+const compactFontTables = (): PluginOption => ({
+  name: 'compact-font-tables',
+  apply: 'build',
+  transform(code, id) {
+    if (!id.replace(/\\/g, '/').endsWith('/@evenrealities/pretext/dist/font_measure.js')) return;
+    return { code: packFontTables(code), map: null };
+  },
+});
+
+/** The screenshots in public/ are for the repo and the listing, not for the package. */
+const dropScreenshots = () => ({
+  name: 'drop-screenshots',
+  apply: 'build' as const,
+  closeBundle() {
+    rmSync('dist/screenshots', { recursive: true, force: true });
+  },
+});
+
 export default defineConfig({
-  plugins: [react(), tailwindcss(), evenHudFullReload()],
+  plugins: [react(), tailwindcss(), evenHudFullReload(), compactFontTables(), dropScreenshots()],
   base: './',
+  // The libraries repeat their licence header in every module: 130 KB of it. One notice stands for all.
+  esbuild: { legalComments: 'none', banner: NOTICE },
   server: {
     host: true,
     port: 5173,

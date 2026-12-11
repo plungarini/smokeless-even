@@ -8,9 +8,11 @@
  * polling → sign out → show "return to glasses".
  */
 
-import { Button, Card } from 'even-toolkit/web';
+import { Button } from 'even-toolkit/web/button';
+import { Card } from 'even-toolkit/web/card';
 import {
 	GoogleAuthProvider,
+	browserPopupRedirectResolver,
 	getRedirectResult,
 	indexedDBLocalPersistence,
 	setPersistence,
@@ -34,7 +36,7 @@ function readCodeFromUrl(): string | null {
 }
 
 export function LinkerApp() {
-	const auth = useMemo(() => getFirebaseAuth(), []);
+	const auth = useMemo(() => getFirebaseAuth(browserPopupRedirectResolver), []);
 	const [phase, setPhase] = useState<Phase>('loading');
 	const [errorMessage, setErrorMessage] = useState<string | null>(null);
 	const urlCode = useMemo(() => readCodeFromUrl(), []);

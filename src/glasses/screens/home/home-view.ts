@@ -1,82 +1,52 @@
 import { OsEventTypeList, type EvenHubEvent } from '@evenrealities/even_hub_sdk';
-import { selectLastSmokeAt } from '../../../app/selectors';
+import { selectLastSmokeAt, selectWeightedAverage } from '../../../app/selectors';
 import { appStore } from '../../../app/store';
+import { selectCessation } from '../../../domain/cessation';
 import { startHomeTimer, stopHomeTimer } from '../../home-timer';
 import { scheduleRender } from '../../render-loop';
 import type { View, ViewKey } from '../../router';
-import type { HudLayoutDescriptor } from '../../types';
-import { alignRow, centerLine, truncate } from '../../utils';
-import { buildFooter, buildHeader, rootLayout } from '../shared-shell';
-
-// body container: width 576, paddingLength 15, borderWidth 1
-// inner width = 576 - 2*(15+1) = 544
-const BODY_INNER_WIDTH_PX = 544;
-
-const LAYOUT = rootLayout('home');
-
-type VisualMode = 'idle' | 'logging' | 'success' | 'error';
+import type { HudContents, HudLayoutDescriptor } from '../../types';
+import { buildConfirmContents } from './confirm-hud';
+import { CONFIRM_LAYOUT } from './confirm-layout';
+import { buildHomeContents, type HomeMode } from './home-hud';
+import { HOME_LAYOUT } from './home-layout';
+import { LogConfirm } from './log-confirm';
 
 interface VisualState {
-	mode: VisualMode;
+	mode: HomeMode;
 	message: string | null;
-	todayCount: number | null;
-}
-
-function header(text: string): string {
-	return centerLine(`--   ${text}   --`, BODY_INNER_WIDTH_PX);
-}
-
-function row(label: string, value: string | number): string {
-	return alignRow(`• ${label}`, `${value}`, BODY_INNER_WIDTH_PX);
-}
-
-function formatSmokeFreeClock(lastSmokeAt: Date | null, now: Date): string {
-	if (!lastSmokeAt) return '--:--:--';
-	const deltaMs = Math.max(0, now.getTime() - lastSmokeAt.getTime());
-	const totalSeconds = Math.floor(deltaMs / 1000);
-	const hours = Math.floor(totalSeconds / 3600);
-	const minutes = Math.floor((totalSeconds % 3600) / 60);
-	const seconds = totalSeconds % 60;
-	return `${String(hours).padStart(2, '0')}:${String(minutes).padStart(2, '0')}:${String(seconds).padStart(2, '0')}`;
 }
 
 export class HomeView implements View {
 	readonly key: ViewKey = 'home';
 
-	private visual: VisualState = { mode: 'idle', message: null, todayCount: null };
+	private visual: VisualState = { mode: 'idle', message: null };
 	private visualClearTimer: ReturnType<typeof setTimeout> | null = null;
 	private logInFlight = false;
+	private readonly confirm = new LogConfirm(() => scheduleRender());
 
 	layout(): HudLayoutDescriptor {
-		return LAYOUT;
+		return this.confirm.choice ? CONFIRM_LAYOUT : HOME_LAYOUT;
 	}
 
-	contents(): Record<string, string> {
+	contents(): HudContents {
+		const home = this.homeContents();
+		return this.confirm.choice ? buildConfirmContents(home, this.confirm.choice) : home;
+	}
+
+	private homeContents(): HudContents {
 		const state = appStore.getState();
 		const now = new Date();
 		const lastSmokeAt = selectLastSmokeAt(state);
-		const timerLabel = formatSmokeFreeClock(lastSmokeAt, now);
-
-		let body: string;
-		const mode = this.visual.mode;
-		if (mode === 'logging') {
-			body = `\n${header('Logging smoke...')}\n\n${row('Today', '...')}\n${row('Last', '--:--:--')}`;
-		} else if (mode === 'success') {
-			const today = this.visual.todayCount ?? state.todayCount;
-			body = `\n${header('Smoke logged')}\n\n${row('Today', today)}\n${row('Last', timerLabel)}`;
-		} else if (mode === 'error') {
-			const message = truncate(this.visual.message ?? 'Please try again.', 30);
-			body = `\n${header('Could not log smoke')}\n\n${centerLine(message, BODY_INNER_WIDTH_PX)}\n${row('Last', timerLabel)}`;
-		} else {
-			body = `\n${header('Tap to add a Log')}\n\n${row('Today', state.todayCount)}\n${row('Last', timerLabel)}`;
-		}
-
-		return {
-			header: buildHeader(now),
-			body,
-			footer: buildFooter('home'),
-			shield: ' ',
-		};
+		return buildHomeContents({
+			now,
+			todayCount: state.todayCount,
+			lastSmokeAt,
+			average: selectWeightedAverage(state),
+			cessation: selectCessation(state.userDocument, lastSmokeAt, now),
+			syncing: state.phase === 'cached',
+			...this.visual,
+		});
 	}
 
 	enter(): void {
@@ -85,37 +55,53 @@ export class HomeView implements View {
 
 	exit(): void {
 		stopHomeTimer();
+		this.confirm.close();
+	}
+
+	/** Closes the question without logging. Returns whether it was open. */
+	dismiss(): boolean {
+		const wasOpen = this.confirm.close();
+		if (wasOpen) scheduleRender();
+		return wasOpen;
 	}
 
 	handleEvent(event: EvenHubEvent): void {
-		const type = event.textEvent?.eventType ?? event.sysEvent?.eventType;
+		// Other events (audio and the like) carry none of these and must not count as a tap.
+		const source = event.textEvent ?? event.sysEvent ?? event.listEvent;
+		if (!source) return;
+		const type = source.eventType;
 
-		// Double tap (system exit) and menu selections are handled before views see the event.
-		if (type === OsEventTypeList.CLICK_EVENT || type === undefined) {
-			void this.triggerLogSmoke();
+		if (type === OsEventTypeList.SCROLL_TOP_EVENT || type === OsEventTypeList.SCROLL_BOTTOM_EVENT) {
+			if (this.confirm.toggle()) scheduleRender();
+			return;
 		}
+		// Double tap (system exit) and menu selections are handled before views see the event.
+		if (type === OsEventTypeList.CLICK_EVENT || type === undefined) this.tap();
+	}
+
+	/** A tap asks first; a second tap answers with whatever is selected. */
+	private tap(): void {
+		const choice = this.confirm.choice;
+		if (choice) {
+			this.dismiss();
+			if (choice === 'yes') void this.triggerLogSmoke();
+			return;
+		}
+		if (this.logInFlight || appStore.getState().phase !== 'ready') return;
+		this.confirm.open();
+		scheduleRender();
 	}
 
 	private async triggerLogSmoke(): Promise<void> {
 		if (this.logInFlight) return;
 		this.logInFlight = true;
-		this.setVisual({ mode: 'logging', message: null, todayCount: null });
+		this.setVisual({ mode: 'logging', message: null });
 		try {
 			const result = await appStore.logSmoke();
 			if (result.ok) {
-				this.setVisual(
-					{
-						mode: 'success',
-						message: null,
-						todayCount: appStore.getState().todayCount,
-					},
-					1500,
-				);
+				this.setVisual({ mode: 'success', message: null }, 1500);
 			} else {
-				this.setVisual(
-					{ mode: 'error', message: result.errorMessage ?? 'Could not log smoke.', todayCount: null },
-					1700,
-				);
+				this.setVisual({ mode: 'error', message: result.errorMessage ?? null }, 1700);
 			}
 		} finally {
 			this.logInFlight = false;
@@ -132,7 +118,7 @@ export class HomeView implements View {
 		if (!clearAfterMs) return;
 		this.visualClearTimer = setTimeout(() => {
 			this.visualClearTimer = null;
-			this.visual = { mode: 'idle', message: null, todayCount: null };
+			this.visual = { mode: 'idle', message: null };
 			scheduleRender();
 		}, clearAfterMs);
 	}

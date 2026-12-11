@@ -1,6 +1,5 @@
 import { addDays, toDayKey, toMonthKey } from '../../../lib/time';
 import type { StatsPeriod } from '../ui/types';
-import type { SmokeLogEntry } from '../../../domain/types';
 
 export interface StatsSeriesItem {
 	key: string;
@@ -44,75 +43,6 @@ export function getSelectedPeriodRange(period: StatsPeriod, now: Date): { start:
 		start: startOfYear(now),
 		end: endOfDay(now),
 	};
-}
-
-export function getSelectedPeriodAverageCigs(period: StatsPeriod, total: number, now: Date): number {
-	if (total <= 0) return 0;
-	if (period === 'week') {
-		return Math.round(total / 7);
-	}
-
-	if (period === 'month') {
-		return Math.round(total / Math.max(1, now.getDate()));
-	}
-
-	const start = startOfYear(now);
-	const elapsedDays = Math.max(1, Math.floor((endOfDay(now).getTime() - start.getTime()) / (24 * 60 * 60 * 1000)) + 1);
-	return Math.round(total / elapsedDays);
-}
-
-export function getAverageCigsAcrossNonEmptyBuckets(items: StatsSeriesItem[]): number {
-	const nonEmpty = items.filter((item) => item.count > 0);
-	if (nonEmpty.length === 0) return 0;
-	const total = nonEmpty.reduce((sum, item) => sum + item.count, 0);
-	return Math.round(total / nonEmpty.length);
-}
-
-export function getSelectedPeriodAverageIntervalMinutes(period: StatsPeriod, entries: SmokeLogEntry[], now: Date): number | null {
-	const { start, end } = getSelectedPeriodRange(period, now);
-	const filtered = entries
-		.filter((entry) => entry.timestamp >= start && entry.timestamp <= end)
-		.slice()
-		.sort((left, right) => left.timestamp.getTime() - right.timestamp.getTime());
-
-	if (filtered.length < 2) return null;
-
-	let totalGapMinutes = 0;
-	let gapCount = 0;
-
-	for (let index = 1; index < filtered.length; index += 1) {
-		const previous = filtered[index - 1]!;
-		const current = filtered[index]!;
-		totalGapMinutes += (current.timestamp.getTime() - previous.timestamp.getTime()) / 60_000;
-		gapCount += 1;
-	}
-
-	return gapCount > 0 ? totalGapMinutes / gapCount : null;
-}
-
-export function getAverageIntervalAcrossNonEmptyBuckets(entries: SmokeLogEntry[], items: StatsSeriesItem[]): number | null {
-	const nonEmptyItems = items.filter((item) => item.count > 0);
-	if (nonEmptyItems.length === 0) return null;
-
-	const intervalValues: number[] = [];
-
-	for (const item of nonEmptyItems) {
-		const bucketEntries = entries
-			.filter((entry) => entry.timestamp >= item.start && entry.timestamp <= item.end)
-			.slice()
-			.sort((left, right) => left.timestamp.getTime() - right.timestamp.getTime());
-
-		if (bucketEntries.length < 2) continue;
-
-		let totalGapMinutes = 0;
-		for (let index = 1; index < bucketEntries.length; index += 1) {
-			totalGapMinutes += (bucketEntries[index]!.timestamp.getTime() - bucketEntries[index - 1]!.timestamp.getTime()) / 60_000;
-		}
-		intervalValues.push(totalGapMinutes / (bucketEntries.length - 1));
-	}
-
-	if (intervalValues.length === 0) return null;
-	return intervalValues.reduce((sum, value) => sum + value, 0) / intervalValues.length;
 }
 
 export function formatStatsIntervalLabel(totalMinutes: number | null, options?: { padHours?: boolean }): string {

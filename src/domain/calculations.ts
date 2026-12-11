@@ -1,17 +1,7 @@
 import type { SmokeLogEntry } from './types';
-import { addDays, diffCalendarDays, parseDayKey, startOfDay, toDayKey } from '../lib/time';
+import { diffCalendarDays, parseDayKey, startOfDay, toDayKey } from '../lib/time';
 
 const DECAY_LAMBDA = 0.1;
-
-const HEALTH_MILESTONES = [
-	{ minutes: 20, label: 'Pulse and blood pressure start to settle.' },
-	{ minutes: 8 * 60, label: 'Carbon monoxide levels begin dropping.' },
-	{ minutes: 24 * 60, label: 'Your body is clearing more nicotine and smoke residue.' },
-	{ minutes: 48 * 60, label: 'Taste and smell start to sharpen again.' },
-	{ minutes: 72 * 60, label: 'Breathing can start feeling easier.' },
-	{ minutes: 7 * 24 * 60, label: 'Circulation and oxygen delivery keep improving.' },
-	{ minutes: 30 * 24 * 60, label: 'A month smoke-free is stacking into measurable progress.' },
-];
 
 function median(values: number[]): number {
 	if (values.length === 0) return 0;
@@ -33,21 +23,15 @@ export function computeWeightedMean(samples: Array<{ value: number; weight: numb
 	return totalWeight > 0 ? weightedTotal / totalWeight : null;
 }
 
-export function computeWeightedDailyAverage(
-	dailyStats: Record<string, number>,
-	createdAt: Date | null,
-	now = new Date(),
-): number {
+/** Every day with logs counts, whatever the account's creation date says. */
+export function computeWeightedDailyAverage(dailyStats: Record<string, number>, now = new Date()): number {
 	const todayKey = toDayKey(now);
-	const minDay = createdAt ? startOfDay(createdAt) : addDays(now, -365);
 
 	const samples: Array<{ value: number; weight: number }> = [];
 
 	for (const [dayKey, count] of Object.entries(dailyStats)) {
 		if (count <= 0 || dayKey === todayKey) continue;
 		const day = parseDayKey(dayKey);
-		if (day < minDay) continue;
-
 		const daysAgo = diffCalendarDays(now, day);
 		if (daysAgo <= 0) continue;
 
@@ -101,7 +85,7 @@ export function computeWeightedDailyAverageForPeriod(
 /**
  * Sleep-aware weighted average interval for a bounded period (week/month/year).
  *
- * Unlike `computeSleepAwareInterval` this includes today's gaps and weights
+ * Includes today's gaps and weights
  * them most heavily (daysAgo = 0 → weight = 1). Pass entries already filtered
  * to the period range you want to measure.
  *
@@ -133,44 +117,6 @@ export function computeWeightedIntervalForPeriod(entries: SmokeLogEntry[], now =
 			value: gap.gapMinutes,
 			// Today = weight 1 (max). Each day older reduces weight by e^(-0.1).
 			weight: Math.exp(-DECAY_LAMBDA * Math.max(0, daysAgo)),
-		});
-	}
-
-	return computeWeightedMean(samples);
-}
-
-export function computeSleepAwareInterval(entries: SmokeLogEntry[], now = new Date()): number | null {
-	const active = entries
-		.slice()
-		.sort((a, b) => a.timestamp.getTime() - b.timestamp.getTime());
-
-	if (active.length < 2) return null;
-
-	const gaps = active.map((entry, index) => {
-		if (index === 0) return null;
-		const previous = active[index - 1];
-		const gapMinutes = (entry.timestamp.getTime() - previous.timestamp.getTime()) / 60_000;
-		return {
-			gapMinutes,
-			endedAt: entry.timestamp,
-		};
-	}).filter((value): value is { gapMinutes: number; endedAt: Date } => value !== null);
-
-	const medianGap = median(gaps.map((gap) => gap.gapMinutes));
-	const threshold = Math.max(180, 2.5 * medianGap);
-
-	const samples: Array<{ value: number; weight: number }> = [];
-
-	for (const gap of gaps) {
-		if (gap.gapMinutes >= threshold) continue;
-		if (toDayKey(gap.endedAt) === toDayKey(now)) continue;
-
-		const daysAgo = diffCalendarDays(now, gap.endedAt);
-		if (daysAgo <= 0) continue;
-
-		samples.push({
-			value: gap.gapMinutes,
-			weight: Math.exp(-DECAY_LAMBDA * daysAgo),
 		});
 	}
 
@@ -220,21 +166,4 @@ export function computeLongestCessation(entries: SmokeLogEntry[], now = new Date
 	}
 
 	return longestGapMs;
-}
-
-export function getHealthMilestone(lastSmokeAt: Date | null, now = new Date()): string {
-	if (!lastSmokeAt) {
-		return 'First smoke-free stretch starts with the next skipped cigarette.';
-	}
-
-	const smokeFreeMinutes = Math.max(0, Math.floor((now.getTime() - lastSmokeAt.getTime()) / 60_000));
-	let current = HEALTH_MILESTONES[0].label;
-
-	for (const milestone of HEALTH_MILESTONES) {
-		if (smokeFreeMinutes >= milestone.minutes) {
-			current = milestone.label;
-		}
-	}
-
-	return current;
 }

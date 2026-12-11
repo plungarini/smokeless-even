@@ -21,10 +21,8 @@
  *    session, missing doc). A flaky connection must not log the user out.
  */
 
-import { httpsCallable } from 'firebase/functions';
-import { getFirebaseFunctions } from '../lib/firebase';
-import { signInWithCanonicalCustomToken } from './auth';
 import { bridgeStorageGet, bridgeStorageRemove, bridgeStorageSet } from './bridge-storage';
+import { loadCloud } from './load-cloud';
 
 const SESSION_POINTER_KEY = 'smokeless:google-session';
 
@@ -79,7 +77,8 @@ const DEFINITIVE_ERROR_CODES = new Set([
 function extractCallableErrorCode(error: unknown): string {
 	if (error && typeof error === 'object' && 'code' in error) {
 		const code = (error as { code: unknown }).code;
-		if (typeof code === 'string') return code;
+		// Callable errors arrive as "functions/permission-denied".
+		if (typeof code === 'string') return code.replace(/^functions\//, '');
 	}
 	return 'unknown';
 }
@@ -98,8 +97,9 @@ function delay(ms: number): Promise<void> {
  * - 'network'  → transient failure (token kept, retry next boot)
  * - 'invalid'  → definitive server rejection (token cleared, user must re-auth)
  */
-export async function tryReauthWithStoredGoogleSession(): Promise<ReauthResult> {
-	const stored = await readStoredGoogleSession();
+export async function tryReauthWithStoredGoogleSession(
+	stored: StoredGoogleSession | null,
+): Promise<ReauthResult> {
 	if (!stored) return { ok: false, reason: 'missing' };
 
 	const expiresAtMs = Date.parse(stored.expiresAt);
@@ -112,6 +112,7 @@ export async function tryReauthWithStoredGoogleSession(): Promise<ReauthResult> 
 	// We keep this tight: 2 attempts total, 500ms delay between them.
 	// A Cloud Function cold start is typically 1-2s; adding retries on
 	// top of that makes startup feel sluggish.
+	const { auth, getFirebaseFunctions, httpsCallable } = await loadCloud();
 	let exchangeData: ExchangeSessionTokenResponse | null = null;
 	let lastError: unknown = null;
 
@@ -157,7 +158,7 @@ export async function tryReauthWithStoredGoogleSession(): Promise<ReauthResult> 
 	});
 
 	try {
-		await signInWithCanonicalCustomToken(exchangeData.customToken);
+		await auth.signInWithCanonicalCustomToken(exchangeData.customToken);
 	} catch (error) {
 		console.warn('[google-session] signInWithCustomToken failed', error);
 		// The new session token is already persisted. Next boot will try

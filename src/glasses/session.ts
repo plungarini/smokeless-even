@@ -5,8 +5,9 @@ import {
 	TextContainerUpgrade,
 	type EvenAppBridge,
 } from '@evenrealities/even_hub_sdk';
-import type { HudRenderState } from './types';
-import { instantiateLayout } from './utils';
+import { ImageSender } from './images';
+import { instantiateLayout } from './instantiate-layout';
+import type { HudRenderState, HudTextDescriptor } from './types';
 
 // ── Module-level session state ─────────────────────────────────────
 // These survive component remounts, React StrictMode double-init, and
@@ -19,10 +20,17 @@ import { instantiateLayout } from './utils';
 let pageCreated = false;
 let activeLayoutKey: string | null = null;
 let lastContents: Record<string, string> = {};
+let lastColors: Record<string, number | undefined> = {};
+const images = new ImageSender();
 
-/** Exposed for testing/diagnostic purposes only. */
-export function __getSessionDebug() {
-	return { pageCreated, activeLayoutKey, lastContents };
+const colorFor = (state: HudRenderState, d: HudTextDescriptor) => state.textColors?.[d.containerName] ?? d.textColor;
+
+/** Records what a successful create or rebuild just put on the glasses. */
+function remember(state: HudRenderState): void {
+	activeLayoutKey = state.layout.key;
+	lastContents = { ...state.textContents };
+	lastColors = Object.fromEntries(state.layout.textDescriptors.map((d) => [d.containerName, colorFor(state, d)]));
+	images.reset();
 }
 
 function layoutDiagnostic(state: HudRenderState, extra?: Record<string, unknown>) {
@@ -46,8 +54,19 @@ export class HudSession {
 		this.bridge = bridge;
 	}
 
+	/** The glasses may have lost the pictures: send them once more on the next render. */
+	invalidateImages(): void {
+		images.invalidate();
+	}
+
+	/** A render with another layout is waiting: do not hold it back with this page's pictures. */
+	interrupt(): void {
+		images.interrupt();
+	}
+
 	async render(next: HudRenderState): Promise<void> {
-		const params = instantiateLayout(next.layout, next.textContents);
+		images.resume();
+		const params = instantiateLayout(next);
 
 		// ── Initial page creation ────────────────────────────────────
 		if (!pageCreated) {
@@ -65,8 +84,8 @@ export class HudSession {
 
 			if (created === StartUpPageCreateResult.success) {
 				pageCreated = true;
-				activeLayoutKey = next.layout.key;
-				lastContents = { ...next.textContents };
+				remember(next);
+				await images.send(this.bridge, next);
 				return;
 			}
 
@@ -82,8 +101,8 @@ export class HudSession {
 				const ok = await this.bridge.rebuildPageContainer(new RebuildPageContainer(params));
 				if (ok) {
 					pageCreated = true;
-					activeLayoutKey = next.layout.key;
-					lastContents = { ...next.textContents };
+					remember(next);
+					await images.send(this.bridge, next);
 					return;
 				}
 				console.error(
@@ -114,20 +133,20 @@ export class HudSession {
 				);
 				return;
 			}
-			activeLayoutKey = next.layout.key;
-			lastContents = {};
-			// Fall through so `applyUpgrades` resynchronises content strings
-			// after the rebuild (belt-and-suspenders — `rebuild` already pushed
-			// the initial content once).
+			// The rebuild carried every text, so the upgrades below find nothing to send.
+			remember(next);
 		}
 
 		await this.applyUpgrades(next);
+		await images.send(this.bridge, next);
 	}
 
 	private async applyUpgrades(next: HudRenderState): Promise<void> {
 		for (const descriptor of next.layout.textDescriptors) {
 			const content = next.textContents[descriptor.containerName] ?? '';
-			if (lastContents[descriptor.containerName] === content) continue;
+			const color = colorFor(next, descriptor);
+			const name = descriptor.containerName;
+			if (lastContents[name] === content && lastColors[name] === color) continue;
 
 			const previousLength = lastContents[descriptor.containerName]?.length ?? 0;
 			let ok = false;
@@ -139,6 +158,8 @@ export class HudSession {
 						contentOffset: 0,
 						contentLength: Math.max(content.length, previousLength),
 						content,
+						// Omitting textColor keeps the current brightness, so only a change is sent.
+						...(color === undefined || color === lastColors[name] ? {} : { textColor: color }),
 					}),
 				);
 			} catch (error) {
@@ -158,7 +179,8 @@ export class HudSession {
 				continue;
 			}
 
-			lastContents[descriptor.containerName] = content;
+			lastContents[name] = content;
+			lastColors[name] = color;
 		}
 	}
 }

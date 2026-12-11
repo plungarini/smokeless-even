@@ -96,24 +96,6 @@
 	background: rgba(255, 255, 255, 0.68);
 }
 
-.smoke-details-card {
-	border-radius: 32px;
-	padding: 1rem;
-}
-
-.smoke-details-card > summary {
-	cursor: pointer;
-	list-style: none;
-	font-size: 0.8rem;
-	text-transform: uppercase;
-	letter-spacing: 0.22em;
-	color: var(--smoke-text-muted);
-}
-
-.smoke-details-card > summary::-webkit-details-marker {
-	display: none;
-}
-
 .smoke-modal-panel {
 	border: 1px solid rgba(255, 255, 255, 0.08);
 	background: linear-gradient(180deg, rgba(255, 255, 255, 0.04), rgba(255, 255, 255, 0.018)), rgba(20, 21, 27, 0.92);

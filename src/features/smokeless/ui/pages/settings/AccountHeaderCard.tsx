@@ -1,4 +1,4 @@
-import { Card } from 'even-toolkit/web';
+import { Card } from 'even-toolkit/web/card';
 import type { UserDocument } from '../../../../../domain/types';
 import { circleIconButtonClass, glassCardClass } from '../../styles';
 

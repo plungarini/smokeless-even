@@ -1,4 +1,5 @@
-import { Button, Card } from 'even-toolkit/web';
+import { Button } from 'even-toolkit/web/button';
+import { Card } from 'even-toolkit/web/card';
 import { glassCardClass, sectionLabelClass } from '../../styles';
 
 interface Props {

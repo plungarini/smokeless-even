@@ -1,0 +1,37 @@
+{
+	"card": {
+		"containerTotalNum": 12,
+		"textObject": [
+			{ "containerID": 1, "containerName": "top", "xPosition": 40, "yPosition": 4, "width": 312, "height": 28, "borderWidth": 0, "paddingLength": 0, "content": "" },
+			{ "containerID": 2, "containerName": "sinceLabel", "xPosition": 204, "yPosition": 42, "width": 148, "height": 27, "borderWidth": 0, "paddingLength": 0, "textColor": 2, "content": "" },
+			{ "containerID": 3, "containerName": "since", "xPosition": 204, "yPosition": 69, "width": 148, "height": 27, "borderWidth": 0, "paddingLength": 0, "content": "" },
+			{ "containerID": 4, "containerName": "bestLabel", "xPosition": 204, "yPosition": 120, "width": 148, "height": 27, "borderWidth": 0, "paddingLength": 0, "textColor": 2, "content": "" },
+			{ "containerID": 5, "containerName": "best", "xPosition": 204, "yPosition": 147, "width": 148, "height": 54, "borderWidth": 0, "paddingLength": 0, "content": "" },
+			{ "containerID": 6, "containerName": "usual", "xPosition": 204, "yPosition": 225, "width": 148, "height": 27, "borderWidth": 0, "paddingLength": 0, "textColor": 3, "content": "" },
+			{ "containerID": 7, "containerName": "bar", "xPosition": 8, "yPosition": 121, "width": 184, "height": 27, "borderWidth": 0, "paddingLength": 0, "content": "" },
+			{ "containerID": 8, "containerName": "days", "xPosition": 8, "yPosition": 261, "width": 184, "height": 27, "borderWidth": 0, "paddingLength": 0, "textColor": 2, "content": "" }
+		],
+		"imageObject": [
+			{ "containerID": 9, "containerName": "icon", "xPosition": 8, "yPosition": 7, "width": 24, "height": 20 },
+			{ "containerID": 10, "containerName": "number", "xPosition": 48, "yPosition": 48, "width": 100, "height": 61 },
+			{ "containerID": 11, "containerName": "weekA", "xPosition": 8, "yPosition": 159, "width": 90, "height": 100 },
+			{ "containerID": 12, "containerName": "weekB", "xPosition": 98, "yPosition": 159, "width": 90, "height": 100 }
+		]
+	},
+	"expanded": {
+		"containerTotalNum": 9,
+		"textObject": [
+			{ "containerID": 1, "containerName": "top", "xPosition": 72, "yPosition": 4, "width": 500, "height": 28, "borderWidth": 0, "paddingLength": 0, "content": "" },
+			{ "containerID": 2, "containerName": "labels", "xPosition": 312, "yPosition": 42, "width": 124, "height": 189, "borderWidth": 0, "paddingLength": 0, "textColor": 2, "content": "" },
+			{ "containerID": 3, "containerName": "values", "xPosition": 436, "yPosition": 42, "width": 140, "height": 189, "borderWidth": 0, "paddingLength": 0, "content": "" },
+			{ "containerID": 7, "containerName": "bar", "xPosition": 40, "yPosition": 121, "width": 184, "height": 27, "borderWidth": 0, "paddingLength": 0, "content": "" },
+			{ "containerID": 8, "containerName": "days", "xPosition": 40, "yPosition": 261, "width": 184, "height": 27, "borderWidth": 0, "paddingLength": 0, "textColor": 2, "content": "" }
+		],
+		"imageObject": [
+			{ "containerID": 9, "containerName": "icon", "xPosition": 40, "yPosition": 7, "width": 24, "height": 20 },
+			{ "containerID": 10, "containerName": "number", "xPosition": 80, "yPosition": 48, "width": 100, "height": 61 },
+			{ "containerID": 11, "containerName": "weekA", "xPosition": 40, "yPosition": 159, "width": 90, "height": 100 },
+			{ "containerID": 12, "containerName": "weekB", "xPosition": 130, "yPosition": 159, "width": 90, "height": 100 }
+		]
+	}
+}

@@ -2,7 +2,7 @@
 
 **A cigarette tracker and quit companion for Even Realities Glasses glasses.**
 
-Smokeless lets you log cigarettes, monitor your smoking patterns, and track your progress toward quitting — all from your glasses. A quick tap on the frame records a smoke instantly, while the companion phone UI gives you rich stats, history, and settings.
+Smokeless lets you log cigarettes, monitor your smoking patterns, and track your progress toward quitting — all from your glasses. A tap on the frame and a confirmation record a smoke, while the companion phone UI gives you rich stats, history, and settings.
 
 ## What It Does
 
@@ -12,7 +12,7 @@ Because it runs on G2 glasses, you can log a cigarette the moment you finish it 
 
 ## Key Features
 
-- **Instant Glass Logging** — Single-tap the glasses frame to record a cigarette. Double-tap exits (system confirmation). Tap then long-press opens the context menu: Undo last log (Home), Week/Month/Year (Stats), Today (History), the three screens, and Close.
+- **Glass Logging** — Tap the glasses frame to be asked, swipe to Yes, tap to record a cigarette. Double-tap cancels the question, or exits when none is open (system confirmation). Tap then long-press opens the context menu: Undo last log (Home), Week/Month/Year (Stats), Today (History), and the three screens.
 - **Live Cessation Timer** — A real-time clock shows how long it has been since your last smoke, right on the glasses display.
 - **Cessation Records** — Tracks today's longest smoke-free period and your all-time personal best.
 - **Rich Statistics** — Weighted daily averages, week/month/year breakdowns, and trend comparisons on the phone UI.
@@ -26,8 +26,8 @@ Because it runs on G2 glasses, you can log a cigarette the moment you finish it 
 
 1. **Onboarding** — On first launch, choose _Local_ (device-only) or _Google_ (cloud sync). Google sign-in uses a temporary pairing code and a secure external linker page, so you never enter credentials inside the WebView.
 2. **Home** — The glasses HUD shows today's count and a live timer since your last cigarette. The phone WebView mirrors this with larger visuals and your longest cessation records.
-3. **Log a Smoke** — Tap the glasses frame once. The HUD briefly confirms the log, then returns to the timer. You can also log from the phone UI or add a past entry via History.
-4. **Menu** — Tap then long-press the frame to open the glasses context menu and switch between Home, Stats, and History, undo an accidental log, or close the app.
+3. **Log a Smoke** — Tap the glasses frame, swipe to choose Yes, and tap again (No is preselected, and the question lapses after 10 s). The HUD briefly confirms the log. You can also log from the phone UI or add a past entry via History.
+4. **Menu** — Tap then long-press the frame to open the glasses context menu and switch between Home, Stats, and History, or undo an accidental log.
 5. **Stats & History** — Open these on the phone for detailed charts, calendar browsing, and data export.
 
 ## Tech Stack

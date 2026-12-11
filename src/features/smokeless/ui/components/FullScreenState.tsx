@@ -1,4 +1,5 @@
-import { Card, Loading } from 'even-toolkit/web';
+import { Card } from 'even-toolkit/web/card';
+import { Loading } from 'even-toolkit/web/loading';
 
 export function FullScreenState({ title, body, loading = false }: { title: string; body: string; loading?: boolean }) {
 	return (

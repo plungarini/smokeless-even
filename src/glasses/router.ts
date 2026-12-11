@@ -1,5 +1,5 @@
 import type { EvenHubEvent } from '@evenrealities/even_hub_sdk';
-import type { HudLayoutDescriptor } from './types';
+import type { HudContents, HudLayoutDescriptor } from './types';
 
 export type ViewKey = 'home' | 'stats' | 'history';
 
@@ -14,9 +14,11 @@ export type ViewKey = 'home' | 'stats' | 'history';
 export interface View {
 	readonly key: ViewKey;
 	layout(): HudLayoutDescriptor;
-	contents(): Record<string, string>;
+	contents(): HudContents;
 	enter?(): void;
 	exit?(): void;
+	/** Closes a popup the view has open, without acting on it. Returns whether one was open. */
+	dismiss?(): boolean;
 	handleEvent(event: EvenHubEvent): void;
 }
 

@@ -1,4 +1,5 @@
-import { Card, Loading } from 'even-toolkit/web';
+import { Card } from 'even-toolkit/web/card';
+import { Loading } from 'even-toolkit/web/loading';
 import { IcEditAdd, IcEditCross } from 'even-toolkit/web/icons/svg-icons';
 import type { SmokeLogEntry } from '../../../../domain/types';
 import { formatLongDate, formatTime, toDayKey } from '../../../../lib/time';

@@ -1,0 +1,11 @@
+name = "smokeless-even"
+main = "server/index.ts"
+compatibility_date = "2026-04-22"
+
+[observability]
+enabled = true
+
+# Invocation logs keep request URLs, and /widget URLs carry the user's values.
+[observability.logs]
+enabled = true
+invocation_logs = false

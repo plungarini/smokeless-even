@@ -3,13 +3,26 @@
 	"description": "Track cigarettes, follow a quit program, and log progress from Even Realities glasses.",
 	"edition": "202601",
 	"entrypoint": "index.html",
+	"min_app_version": "2.5.0",
 	"min_sdk_version": "0.0.14",
 	"name": "Smokeless",
 	"package_id": "com.plungarini.smokeless",
 	"permissions": [
 		{
-			"desc": "Smokeless needs network access for Firebase sync and token authentication",
-			"name": "network"
+			"desc": "Smokeless needs network access for Google sign-in, Firebase sync and the Dashboard widget",
+			"name": "network",
+			"whitelist": [
+				"https://smokeless-even.plungarini.workers.dev",
+				"https://firestore.googleapis.com",
+				"https://identitytoolkit.googleapis.com",
+				"https://securetoken.googleapis.com",
+				"https://europe-west1-smokeless-eu.cloudfunctions.net",
+				"https://smokeless-eu.firebaseapp.com",
+				"https://apis.google.com",
+				"https://www.google.com",
+				"https://fonts.googleapis.com",
+				"https://fonts.gstatic.com"
+			]
 		}
 	],
 	"supported_languages": ["en"],

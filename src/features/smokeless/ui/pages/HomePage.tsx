@@ -1,4 +1,4 @@
-import { Card } from 'even-toolkit/web';
+import { Card } from 'even-toolkit/web/card';
 import { IcEditAdd } from 'even-toolkit/web/icons/svg-icons';
 import { glassCardClass, plusFabClass } from '../styles';
 
@@ -9,6 +9,7 @@ export function HomePage({
 	timerLabel,
 	countBump,
 	mutating,
+	syncing = false,
 	onAddSmoke,
 }: {
 	todayCount: number;
@@ -17,8 +18,11 @@ export function HomePage({
 	timerLabel: string;
 	countBump: boolean;
 	mutating: boolean;
+	/** Cached numbers are on screen: logging waits for the real ones. */
+	syncing?: boolean;
 	onAddSmoke: () => void;
 }) {
+	const busy = mutating || syncing;
 	return (
 		<div className="flex flex-col gap-4 pb-4">
 			<Card padding="default" className={`${glassCardClass} rounded-[34px] px-6 py-6`}>
@@ -46,12 +50,12 @@ export function HomePage({
 						<div className="flex flex-col items-center gap-2">
 							<button
 								type="button"
-								className={`${plusFabClass} ${mutating ? 'opacity-40' : ''}`}
-								disabled={mutating}
+								className={`${plusFabClass} ${busy ? 'opacity-40' : ''}`}
+								disabled={busy}
 								onClick={onAddSmoke}
-								aria-label={mutating ? 'Logging smoke…' : 'Log smoke'}
+								aria-label={syncing ? 'Syncing your data…' : mutating ? 'Logging smoke…' : 'Log smoke'}
 							>
-								{mutating ? (
+								{busy ? (
 									<svg
 										className="size-8 animate-spin"
 										viewBox="0 0 24 24"
@@ -65,8 +69,8 @@ export function HomePage({
 									<IcEditAdd className="size-17 translate-y-0.75" />
 								)}
 							</button>
-							{mutating && (
-								<span className="text-[11px] font-medium text-text-dim">Saving…</span>
+							{busy && (
+								<span className="text-[11px] font-medium text-text-dim">{syncing ? 'Syncing…' : 'Saving…'}</span>
 							)}
 						</div>
 						<div className="text-right">

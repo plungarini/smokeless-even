@@ -1,40 +1,42 @@
 import { EvenAppMethod, waitForEvenAppBridge } from '@evenrealities/even_hub_sdk';
 import { missingClientEnv } from '../config/env';
-import type { AuthAccountInfo, EvenUserInfo, UserDocument } from '../domain/types';
+import type { AuthAccountInfo } from '../domain/types';
 import { toDayKey } from '../lib/time';
 import { normalizeEvenUserInfo } from '../lib/even';
-import {
-	getCurrentAccountInfo,
-	observeAccountInfo,
-	signOutFirebase,
-	waitForExistingSession,
-} from '../services/auth';
-import {
-	ensureCanonicalUserData,
-	fetchLastLogEntry,
-	fetchUserDocument,
-	subscribeToTodayCount,
-	subscribeToUserDocument,
-	upsertAuthProviderFields,
-} from '../services/db.service';
-import {
-	readStoredAuthMode,
-	writeStoredAuthMode,
-	clearStoredAuthMode,
-	type AuthMode,
-} from '../services/auth-mode';
-import { clearStoredGoogleSession, tryReauthWithStoredGoogleSession } from '../services/google-session';
+import { ensureCanonicalUserData, upsertAuthProviderFields } from '../services/db.service';
+import { readStoredAuthMode, writeStoredAuthMode, clearStoredAuthMode, type AuthMode } from '../services/auth-mode';
+import { clearStoredGoogleSession, readStoredGoogleSession } from '../services/google-session';
+import { loadCloud } from '../services/load-cloud';
+import { localAccount, resolveGoogleAccount } from './identity';
+import { limits } from './limits';
+import { loadAccount } from './load-account';
+import { cachedHomeFor, readSnapshot } from './snapshot';
+import { startSnapshotMirror } from './snapshot-mirror';
 import { appStore } from './store';
+import { startWidgetMirror } from './widget-mirror';
 
 // ── Module-scoped lifecycle state ───────────────────────────────────
 
 let bootstrapPromise: Promise<void> | null = null;
+/** Counts the starts: whatever an older one still has in flight is ignored. */
+let run = 0;
 let unsubscribers: Array<() => void> = [];
 let authObserverUnsub: (() => void) | null = null;
 let clockTimer: ReturnType<typeof setInterval> | null = null;
+let markFirstPaint: () => void = () => {};
+const firstPaint = new Promise<void>((resolve) => {
+	markFirstPaint = resolve;
+});
+
+/** Resolves once the first screen is known: the cached numbers, or that there are none to show. */
+export function firstPaintReady(): Promise<void> {
+	return firstPaint;
+}
 
 export function startBootstrap(): Promise<void> {
 	if (bootstrapPromise) return bootstrapPromise;
+	startWidgetMirror();
+	startSnapshotMirror();
 	bootstrapPromise = runBootstrap();
 	return bootstrapPromise;
 }
@@ -42,7 +44,6 @@ export function startBootstrap(): Promise<void> {
 export async function rebootForUid(): Promise<void> {
 	teardownSubscriptions();
 	appStore.resetForReboot();
-	appStore.setPhase('booting');
 	bootstrapPromise = runBootstrap();
 	return bootstrapPromise;
 }
@@ -53,9 +54,8 @@ export async function rebootForUid(): Promise<void> {
  */
 export async function completeOnboarding(mode: AuthMode): Promise<void> {
 	await writeStoredAuthMode(mode);
-	appStore.setAuthMode(mode);
 	teardownSubscriptions();
-	appStore.setPhase('booting');
+	appStore.resetForReboot('booting', mode);
 	bootstrapPromise = runBootstrap();
 	return bootstrapPromise;
 }
@@ -70,34 +70,33 @@ export async function resetAuthMode(): Promise<void> {
 	await clearStoredAuthMode();
 	await clearStoredGoogleSession();
 	try {
-		await signOutFirebase();
+		await (await loadCloud()).auth.signOutFirebase();
 	} catch {
 		// No-op — Local mode never signed in, and Firebase may not be initialized.
 	}
-	appStore.setAuthMode(null);
-	appStore.setAccountInfo(null);
-	appStore.setCanonicalUid(null);
-	appStore.setUserDocument(null);
-	appStore.setPhase('onboarding');
+	appStore.resetForReboot('onboarding', null);
 	bootstrapPromise = null;
 }
 
-/** Firebase auth init can hang when IndexedDB is wiped or slow in the WebView.
- * Cap the wait so we can fall back to our stored-session Cloud Function path. */
-async function waitForExistingSessionWithTimeout(timeoutMs = 2500): Promise<AuthAccountInfo | null> {
-	return Promise.race([
-		waitForExistingSession(),
-		new Promise<null>((resolve) => setTimeout(() => resolve(null), timeoutMs)),
-	]);
-}
+const STALLED = 'Cannot reach your data. Check your connection: it will load when it is back.';
 
 async function runBootstrap(): Promise<void> {
+	teardownSubscriptions();
+	const mine = run;
+	const superseded = () => mine !== run;
+	let stall: ReturnType<typeof setTimeout> | undefined;
 	try {
 		const bridge = await waitForEvenAppBridge();
-		const rawUser =
+		// Everything needed to decide what to show first, read in one go.
+		const [rawUser, storedMode, snapshot, googleSession] = await Promise.all([
 			typeof bridge.getUserInfo === 'function'
-				? await bridge.getUserInfo()
-				: await bridge.callEvenApp(EvenAppMethod.GetUserInfo);
+				? bridge.getUserInfo()
+				: bridge.callEvenApp(EvenAppMethod.GetUserInfo),
+			readStoredAuthMode(),
+			readSnapshot(),
+			readStoredGoogleSession(),
+		]);
+		if (superseded()) return;
 		const normalized = normalizeEvenUserInfo(rawUser);
 		if (!normalized) {
 			appStore.setPhase(
@@ -111,7 +110,6 @@ async function runBootstrap(): Promise<void> {
 		appStore.setEvenUser(normalized);
 
 		// ── Auth mode gate ────────────────────────────────────────────
-		const storedMode = await readStoredAuthMode();
 		if (!storedMode) {
 			appStore.setAuthMode(null);
 			appStore.setPhase('onboarding');
@@ -128,84 +126,41 @@ async function runBootstrap(): Promise<void> {
 			return;
 		}
 
-		teardownSubscriptions();
+		// ── Last session's numbers, while the real ones load ──────────
+		const today = appStore.getState().today;
+		const cached = cachedHomeFor(snapshot, storedMode, normalized.uid, googleSession, today);
+		if (cached) appStore.showCached(cached);
+		markFirstPaint();
 
-		// ── Mode-specific identity ────────────────────────────────────
-		let canonicalUid: string;
-		let activeAccount: AuthAccountInfo | null;
-
-		if (storedMode === 'local') {
-			// Local mode: identity is the Even UID. No Firebase involvement.
-			canonicalUid = normalized.uid;
-			activeAccount = {
-				uid: normalized.uid,
-				authProvider: 'local',
-				googleEmail: '',
-				googleDisplayName: '',
-				isAnonymous: false,
-			};
-		} else {
-			// Google mode: Bridge Local Storage is the ONLY durable persistence
-			// inside the Even Hub WebView (IndexedDB is wiped on restart).
-			// We therefore try our Cloud Function re-auth path FIRST. Only if
-			// there is no Bridge token do we fall back to the flaky IndexedDB
-			// path as a last resort.
-			const reauthResult = await tryReauthWithStoredGoogleSession();
-			if (reauthResult.ok) {
-				activeAccount = getCurrentAccountInfo();
-			} else if (reauthResult.reason === 'network') {
-				// The Bridge token is still present but we couldn't reach the
-				// server (flaky connection, CF cold start, etc.). Tell the user
-				// to check their connection rather than forcing a re-auth.
-				appStore.setPhase(
-					'blocked',
-					'Could not connect to Google. Check your connection and try again.',
-					'google-session:network',
-				);
-				return;
-			} else {
-				// Bridge token missing, expired, or definitively rejected.
-				// Try IndexedDB as a last-ditch fallback (rare case where Bridge
-				// was wiped but IndexedDB miraculously survived).
-				const existing = await waitForExistingSessionWithTimeout(2000);
-				if (existing) {
-					activeAccount = existing;
-				} else {
-					appStore.setPhase(
-						'blocked',
-						'Your Google session expired. Sign in again to continue.',
-						'google-session:expired',
-					);
-					return;
-				}
-			}
-			if (!activeAccount) {
-				appStore.setPhase('blocked', 'Could not read Google session.', 'google-session:missing');
-				return;
-			}
-			canonicalUid = activeAccount.uid;
+		if (storedMode === 'google') {
+			stall = setTimeout(() => appStore.setPhase('blocked', STALLED, 'sync:stalled'), limits.stallMs);
+			unsubscribers.push(() => clearTimeout(stall));
 		}
 
-		// Only block on reads that provide display data for the home screen.
-		// Firestore writes (ensureCanonicalUserData, upsertAuthProviderFields)
-		// are non-critical metadata updates — run them in the background so
-		// the UI surfaces immediately.
-		const [existingDocument, lastEntry] = await Promise.all([
-			fetchUserDocument(canonicalUid),
-			fetchLastLogEntry(canonicalUid),
-		]);
+		// ── Mode-specific identity ────────────────────────────────────
+		const identity =
+			storedMode === 'local' ? localAccount(normalized.uid) : await resolveGoogleAccount(googleSession);
+		if (superseded()) return;
+		if ('blocked' in identity) {
+			appStore.setPhase('blocked', identity.blocked, identity.detail);
+			if (identity.retryWhenOnline) retryWhenOnline();
+			return;
+		}
+		const activeAccount = identity.account;
+		const canonicalUid = activeAccount.uid;
 
-		appStore.setLastSmokeAt(lastEntry?.timestamp ?? null);
-		appStore.setAccountInfo(activeAccount);
-		appStore.setCanonicalUid(canonicalUid);
-		appStore.setUserDocument(existingDocument ?? buildMinimalDocument(normalized));
-
-		attachSubscriptions(canonicalUid);
-		if (storedMode === 'google') startAuthObserver();
+		// One step: the account appears with its document, today's count, last smoke and recent days.
+		// Metadata writes run in the background so the UI surfaces immediately.
+		const loading = loadAccount(canonicalUid, activeAccount, normalized);
+		unsubscribers.push(loading.close);
+		await loading.shown;
+		if (superseded()) return;
+		if (storedMode === 'google') {
+			const { auth } = await loadCloud();
+			if (superseded()) return;
+			startAuthObserver(auth.observeAccountInfo);
+		}
 		startDayRolloverTimer();
-
-		appStore.setBootstrapError(null);
-		appStore.setPhase('ready');
 
 		// Non-blocking metadata writes.
 		void Promise.all([
@@ -215,6 +170,7 @@ async function runBootstrap(): Promise<void> {
 			console.warn('[Smokeless] background user-data write failed', error);
 		});
 	} catch (error) {
+		if (superseded()) return;
 		console.error('[Smokeless] bootstrap failed', error);
 		appStore.setPhase('blocked', 'Smokeless could not finish startup. Please restart the app.');
 		if (error instanceof Error) {
@@ -226,31 +182,31 @@ async function runBootstrap(): Promise<void> {
 		} else {
 			appStore.setBootstrapError(String(error));
 		}
+	} finally {
+		clearTimeout(stall);
+		// Whatever happened, the glasses must not keep waiting for a first screen.
+		markFirstPaint();
 	}
 }
 
-function attachSubscriptions(uid: string): void {
-	unsubscribers.push(
-		subscribeToUserDocument(uid, (doc) => {
-			if (doc) appStore.setUserDocument(doc);
-		}),
-	);
-	unsubscribers.push(
-		subscribeToTodayCount(uid, (count) => {
-			appStore.setTodayCount(count);
-		}),
-	);
+/** The sign-in server could not be reached: try once more when the phone is back online. */
+function retryWhenOnline(): void {
+	if (typeof window === 'undefined') return;
+	const retry = () => void rebootForUid();
+	window.addEventListener('online', retry, { once: true });
+	unsubscribers.push(() => window.removeEventListener('online', retry));
 }
 
-function startAuthObserver(): void {
+type ObserveAccountInfo = Awaited<ReturnType<typeof loadCloud>>['auth']['observeAccountInfo'];
+
+function startAuthObserver(observeAccountInfo: ObserveAccountInfo): void {
 	if (authObserverUnsub) return;
 	authObserverUnsub = observeAccountInfo((nextAccount) => {
 		const nextUid = nextAccount?.uid ?? null;
 		const prevUid = appStore.getState().canonicalUid;
 		if (!nextUid || !prevUid || nextUid === prevUid) return;
 		console.info('[Smokeless] firebase uid changed', { prevUid, nextUid });
-		appStore.setAccountInfo(nextAccount);
-		appStore.setCanonicalUid(nextUid);
+		// The new uid is set by the reboot, never next to the old account's numbers.
 		void rebootForUid();
 	});
 }
@@ -266,6 +222,7 @@ function startDayRolloverTimer(): void {
 }
 
 function teardownSubscriptions(): void {
+	run += 1;
 	for (const unsub of unsubscribers) {
 		try {
 			unsub();
@@ -274,26 +231,6 @@ function teardownSubscriptions(): void {
 		}
 	}
 	unsubscribers = [];
-}
-
-function buildMinimalDocument(even: EvenUserInfo): UserDocument {
-	return {
-		createdAt: null,
-		updatedAt: null,
-		longestEverCessation: 0,
-		todayMaxCessation: null,
-		preferences: { locale: 'en', themeMode: 'dark', weekStart: 'Monday' },
-		providers: {
-			google: null,
-			even: {
-				uid: even.uid,
-				name: even.name,
-				avatar: even.avatar,
-				country: even.country,
-				linkedAt: null,
-			},
-		},
-	};
 }
 
 export type { AuthAccountInfo };

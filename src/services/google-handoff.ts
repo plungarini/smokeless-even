@@ -153,10 +153,6 @@ function delay(ms: number, signal?: AbortSignal): Promise<void> {
 	});
 }
 
-export function getLinkSiteBaseUrl(): string {
-	return env.linkSiteUrl;
-}
-
 function buildLinkUrl(code: string): string {
 	const base = env.linkSiteUrl || 'https://plungarini.github.io/smokeless-even/';
 	try {

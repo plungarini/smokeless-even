@@ -18,3 +18,5 @@ Thumbs.db
 .firebase/
 .docs/
 .claude/
+.wrangler/
+.dev.vars

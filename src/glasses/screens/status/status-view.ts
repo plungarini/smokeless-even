@@ -1,22 +1,17 @@
 import type { HudPhase } from '../../../domain/types';
-import { HUD_HEIGHT, HUD_WIDTH } from '../../constants';
 import type { HudLayoutDescriptor, HudRenderState } from '../../types';
-import { buildStatusBox } from '../../utils';
+import { HUD_HEIGHT, HUD_WIDTH, headerIcon, headerImage, textBox, topLine } from '../shared';
+import { centredMessage } from './centred-message';
 
-const STATUS_LAYOUT: HudLayoutDescriptor = {
+export const MESSAGE_PANEL = { x: 80, y: 72, width: 416, height: 159, padding: 12 };
+
+const { x, y, width, height, padding } = MESSAGE_PANEL;
+
+export const STATUS_LAYOUT: HudLayoutDescriptor = {
 	key: 'status',
 	textDescriptors: [
-		{
-			containerID: 1,
-			containerName: 'status',
-			xPosition: 0,
-			yPosition: 54,
-			width: HUD_WIDTH,
-			height: HUD_HEIGHT - 108,
-			paddingLength: 8,
-			isEventCapture: 0,
-			zOrderIndex: 0,
-		},
+		topLine(0),
+		// The full-screen capture shield of the status screens. Verified on hardware: do not change.
 		{
 			containerID: 2,
 			containerName: 'shield',
@@ -28,7 +23,17 @@ const STATUS_LAYOUT: HudLayoutDescriptor = {
 			isEventCapture: 1,
 			zOrderIndex: 1,
 		},
+		{ ...textBox(3, 'message', [x, y, width, height]), paddingLength: padding, borderWidth: 1, borderColor: 15, borderRadius: 8 },
 	],
+	imageDescriptors: [headerIcon(4)],
+};
+
+type StatusPhase = Exclude<HudPhase, 'ready' | 'cached'>;
+
+const STATUS: Record<StatusPhase, { title: string; fallback: string }> = {
+	booting: { title: 'Connecting', fallback: 'Connecting to Even and syncing your smoking history.' },
+	onboarding: { title: 'Setup', fallback: 'Open Smokeless on your phone to finish setup.' },
+	blocked: { title: 'Paused', fallback: 'Please restart the app on your phone.' },
 };
 
 /**
@@ -36,17 +41,15 @@ const STATUS_LAYOUT: HudLayoutDescriptor = {
  * the router and calls this directly when `appStore.phase !== 'ready'`.
  */
 export function buildStatusRenderState(phase: HudPhase, statusMessage: string | null): HudRenderState {
-	const body =
-		phase === 'onboarding'
-			? [statusMessage ?? 'Open Smokeless on your phone to finish setup.']
-			: phase === 'blocked'
-				? [statusMessage ?? 'Please restart the app on your phone.']
-				: [statusMessage ?? 'Connecting to Even and syncing your smoking history.'];
+	const { title, fallback } = STATUS[phase === 'ready' || phase === 'cached' ? 'booting' : phase];
+	const message = (statusMessage ?? fallback).slice(0, 140);
 	return {
 		layout: STATUS_LAYOUT,
 		textContents: {
-			status: buildStatusBox('Smokeless', body),
 			shield: ' ',
+			top: `Smokeless · ${title}`,
+			message: centredMessage(message, width - padding * 2, height - padding * 2),
 		},
+		images: { icon: headerImage() },
 	};
 }

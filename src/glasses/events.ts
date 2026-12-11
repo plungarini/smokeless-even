@@ -2,7 +2,7 @@ import { OsEventTypeList, type EvenAppBridge, type EvenHubEvent } from '@evenrea
 import { appStore } from '../app/store';
 import { stopHomeTimer, startHomeTimer } from './home-timer';
 import { MENU_ID, MENU_ID_TO_VIEW } from './menus';
-import { scheduleRender } from './render-loop';
+import { invalidateImages, scheduleRender } from './render-loop';
 import type { Router } from './router';
 
 const DOUBLE_CLICK_COOLDOWN_MS = 300;
@@ -19,17 +19,10 @@ function closeApp(bridge: EvenAppBridge): void {
 	});
 }
 
-/** Delete the newest entry logged today (undo for an accidental tap). No-op when there is none. */
-function undoLastLog(): void {
-	const entries = appStore.getState().todayEntries;
-	const last = entries[entries.length - 1];
-	if (!last) return;
-	void appStore.deleteEntry(last.id);
-}
-
 function handleMenuSelection(itemID: number, router: Router): void {
 	// Menu actions need a loaded account (status screens have no menu).
 	if (appStore.getState().phase !== 'ready') return;
+	router.currentView.dismiss?.();
 
 	const view = MENU_ID_TO_VIEW[itemID];
 	if (view) {
@@ -40,7 +33,7 @@ function handleMenuSelection(itemID: number, router: Router): void {
 
 	switch (itemID) {
 		case MENU_ID.undoLast:
-			undoLastLog();
+			void appStore.undoLastLog();
 			break;
 		case MENU_ID.statsWeek:
 			appStore.setStatsPeriod('week');
@@ -78,6 +71,8 @@ export function initEventDispatcher(bridge: EvenAppBridge, router: Router): void
 				const now = Date.now();
 				if (now - lastDoubleClickTime < DOUBLE_CLICK_COOLDOWN_MS) return;
 				lastDoubleClickTime = now;
+				// With a popup open, a double tap cancels it instead of asking to exit.
+				if (router.currentView.dismiss?.()) return;
 				closeApp(bridge);
 				return;
 			}
@@ -89,6 +84,8 @@ export function initEventDispatcher(bridge: EvenAppBridge, router: Router): void
 					stopHomeTimer();
 					startHomeTimer();
 				}
+				if (type === OsEventTypeList.FOREGROUND_ENTER_EVENT) invalidateImages();
+				else router.currentView.dismiss?.();
 				scheduleRender();
 				return;
 			}

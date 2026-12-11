@@ -7,23 +7,19 @@
  */
 
 import { waitForEvenAppBridge } from '@evenrealities/even_hub_sdk';
-import { startBootstrap } from './app/bootstrap';
+import { firstPaintReady, startBootstrap } from './app/bootstrap';
 import { appStore } from './app/store';
-import type { AppState } from './app/store';
 import { initEventDispatcher } from './glasses/events';
 import { initRenderLoop, scheduleRender } from './glasses/render-loop';
-import { Router, type ViewKey } from './glasses/router';
+import { Router } from './glasses/router';
 import { HudSession } from './glasses/session';
-import { HistoryView } from './glasses/screens/history/history-view';
-import { HomeView } from './glasses/screens/home/home-view';
-import { StatsView } from './glasses/screens/stats/stats-view';
-import type { AppTab } from './features/smokeless/ui/types';
+import { syncWithStore, TAB_TO_VIEW } from './glasses/store-sync';
+import { HistoryView } from './glasses/screens/history';
+import { HomeView } from './glasses/screens/home';
+import { StatsView } from './glasses/screens/stats';
 
-const TAB_TO_VIEW: Partial<Record<AppTab, ViewKey>> = {
-	home: 'home',
-	stats: 'stats',
-	history: 'history',
-};
+/** The longest the first page waits for the cached numbers before showing "connecting". */
+const CACHE_WAIT_MS = 300;
 
 async function main(): Promise<void> {
 	// Fire bootstrap (idempotent; React also calls this).
@@ -36,6 +32,9 @@ async function main(): Promise<void> {
 		console.error('[GlassesMain] bridge unavailable', error);
 		return;
 	}
+
+	// One page built with the cached numbers beats a "connecting" page rebuilt a moment later.
+	await Promise.race([firstPaintReady(), new Promise((resolve) => setTimeout(resolve, CACHE_WAIT_MS))]);
 
 	const session = new HudSession(bridge);
 
@@ -53,27 +52,10 @@ async function main(): Promise<void> {
 		initialKey,
 	);
 
-
 	initRenderLoop(session, router);
 	initEventDispatcher(bridge, router);
 
-	// ── Store→router tab sync ────────────────────────────────────────
-	// When the web UI changes tab (or the store navigation actions fire),
-	// move the router to match. The glasses menu navigates via `router.reset`
-	// itself, so that path is already covered.
-	let lastTab: AppState['tab'] = appStore.getState().tab;
-	appStore.subscribe(() => {
-		const state = appStore.getState();
-		if (state.tab !== lastTab) {
-			lastTab = state.tab;
-			const target = TAB_TO_VIEW[state.tab];
-			if (target && router.currentKey !== target) {
-				router.reset(target);
-			}
-		}
-		scheduleRender();
-	});
-
+	syncWithStore(router);
 	router.subscribe(scheduleRender);
 	scheduleRender();
 }

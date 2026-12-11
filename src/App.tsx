@@ -1,4 +1,5 @@
-import { Button, Card } from 'even-toolkit/web';
+import { Button } from 'even-toolkit/web/button';
+import { Card } from 'even-toolkit/web/card';
 import { startTransition, useCallback, useEffect, useMemo, useState } from 'react';
 import { appStore } from './app/store';
 import { completeOnboarding, resetAuthMode, startBootstrap } from './app/bootstrap';
@@ -24,10 +25,13 @@ import {
 	getSelectedPeriodTotal,
 } from './features/smokeless/lib/stats-series';
 import { computeWeightedDailyAverageForPeriod, computeWeightedIntervalForPeriod } from './domain/calculations';
+import { selectCessation } from './domain/cessation';
 import { AddSmokeModal } from './features/smokeless/ui/components/AddSmokeModal';
 import { BottomTabBar } from './features/smokeless/ui/components/BottomTabBar';
+import { AppShell } from './features/smokeless/ui/components/AppShell';
 import { FullScreenState } from './features/smokeless/ui/components/FullScreenState';
 import { PageHeader } from './features/smokeless/ui/components/PageHeader';
+import { CachedHome } from './features/smokeless/ui/pages/CachedHome';
 import { HistoryPage } from './features/smokeless/ui/pages/HistoryPage';
 import { HomePage } from './features/smokeless/ui/pages/HomePage';
 import { OnboardingPage } from './features/smokeless/ui/pages/OnboardingPage';
@@ -169,23 +173,9 @@ export default function App() {
 	const historyDaysWithEntries = useMemo(() => new Set(monthDayKeys), [monthDayKeys]);
 	const timerLabel = formatTimerClock(lastSmokeAt, now);
 
-	const timeSinceLastSmokeSeconds = lastSmokeAt
-		? Math.max(0, Math.floor((now.getTime() - lastSmokeAt.getTime()) / 1000))
-		: 0;
-	const lastSmokeWasToday = lastSmokeAt ? toDayKey(lastSmokeAt) === toDayKey(now) : false;
-	const longestEverCessationSeconds = Math.max(
-		userDocument?.longestEverCessation ?? 0,
-		timeSinceLastSmokeSeconds,
-	);
-	const todayLongestCessationSeconds = (() => {
-		const metric = userDocument?.todayMaxCessation;
-		const storedToday =
-			metric?.lastUpdated && toDayKey(metric.lastUpdated) === toDayKey(now) ? metric.value : 0;
-		if (!lastSmokeWasToday) return timeSinceLastSmokeSeconds;
-		return Math.max(storedToday, timeSinceLastSmokeSeconds);
-	})();
-	const todayLongestCessationLabel = formatDurationClock(todayLongestCessationSeconds * 1000);
-	const longestEverCessationLabel = formatDurationClock(longestEverCessationSeconds * 1000);
+	const cessation = selectCessation(userDocument, lastSmokeAt, now);
+	const todayLongestCessationLabel = formatDurationClock(cessation.todaySeconds * 1000);
+	const longestEverCessationLabel = formatDurationClock(cessation.everSeconds * 1000);
 
 	// ── Settings-page derived values ──────────────────────────────────
 	const effectiveGoogleEmail =
@@ -210,6 +200,8 @@ export default function App() {
 		<>
 			{phase === 'booting' ? (
 				<FullScreenState title="Smokeless" body="Connecting to Even and loading your smoking data." loading />
+			) : phase === 'cached' ? (
+				<CachedHome />
 			) : phase === 'onboarding' ? (
 				<OnboardingPage />
 			) : phase === 'blocked' ? (
@@ -250,89 +242,84 @@ export default function App() {
 			) : !evenUser || !canonicalUid || !userDocument ? null : (
 				<ErrorBoundary>
 					<>
-						<div className="smoke-app-shell h-dvh">
-							<div className="smoke-app-ornament smoke-app-ornament-top" />
-							<div className="smoke-app-ornament smoke-app-ornament-bottom" />
+						<AppShell>
+							{tab === 'home' ? <PageHeader title="Today's record" subtitle={formatShortDate(now)} /> : null}
+							{tab === 'stats' ? <PageHeader title="Stats" subtitle="Weighted view of your smoking trend" /> : null}
+							{tab === 'history' ? <PageHeader title="History" subtitle="Select a date to view logs" /> : null}
+							{tab === 'settings' ? <PageHeader title="Settings" subtitle="Account and app actions" /> : null}
 
-							<div className="relative flex h-full flex-col max-w-md mx-auto overflow-x-visible overflow-y-hidden">
-								{tab === 'home' ? <PageHeader title="Today's record" subtitle={formatShortDate(now)} /> : null}
-								{tab === 'stats' ? <PageHeader title="Stats" subtitle="Weighted view of your smoking trend" /> : null}
-								{tab === 'history' ? <PageHeader title="History" subtitle="Select a date to view logs" /> : null}
-								{tab === 'settings' ? <PageHeader title="Settings" subtitle="Account and app actions" /> : null}
+							<div className="min-h-0 flex-1 overflow-y-auto overflow-x-visible px-4 pb-32">
+								{tab === 'home' ? (
+									<HomePage
+										todayCount={todayCount}
+										todayLongestCessationLabel={todayLongestCessationLabel}
+										longestEverCessationLabel={longestEverCessationLabel}
+										timerLabel={timerLabel}
+										countBump={countBump}
+										mutating={mutating}
+										onAddSmoke={() => void smokeActions.addSmoke()}
+									/>
+								) : null}
 
-								<div className="min-h-0 flex-1 overflow-y-auto overflow-x-visible px-4 pb-32">
-									{tab === 'home' ? (
-										<HomePage
-											todayCount={todayCount}
-											todayLongestCessationLabel={todayLongestCessationLabel}
-											longestEverCessationLabel={longestEverCessationLabel}
-											timerLabel={timerLabel}
-											countBump={countBump}
-											mutating={mutating}
-											onAddSmoke={() => void smokeActions.addSmoke()}
-										/>
-									) : null}
+								{tab === 'stats' ? (
+									<StatsPage
+										statsPeriod={statsPeriod}
+										onStatsPeriodChange={(period: StatsPeriod) => appStore.setStatsPeriod(period)}
+										statsSeries={statsSeries}
+										selectedStatsBucketKey={selectedStatsBucketKey}
+										onStatsBucketSelect={(key) =>
+											setSelectedStatsBucketKey((current) => (current === key ? null : key))
+										}
+										totalSmoked={displayedStatsTotal}
+										totalLabel={statsTotalLabel}
+										comparisonLabel={comparisonLabel}
+										weightedAverage={statsAverageCigs}
+										averageIntervalLabel={statsAverageIntervalLabel}
+									/>
+								) : null}
 
-									{tab === 'stats' ? (
-										<StatsPage
-											statsPeriod={statsPeriod}
-											onStatsPeriodChange={(period: StatsPeriod) => appStore.setStatsPeriod(period)}
-											statsSeries={statsSeries}
-											selectedStatsBucketKey={selectedStatsBucketKey}
-											onStatsBucketSelect={(key) =>
-												setSelectedStatsBucketKey((current) => (current === key ? null : key))
-											}
-											totalSmoked={displayedStatsTotal}
-											totalLabel={statsTotalLabel}
-											comparisonLabel={comparisonLabel}
-											weightedAverage={statsAverageCigs}
-											averageIntervalLabel={statsAverageIntervalLabel}
-										/>
-									) : null}
+								{tab === 'history' ? (
+									<HistoryPage
+										historyMonth={historyMonth}
+										selectedHistoryDay={selectedHistoryDay}
+										historyDaysWithEntries={historyDaysWithEntries}
+										selectedHistoryEntries={selectedHistoryEntries}
+										historyLoading={historyLoading}
+										onHistoryMonthChange={(date) => {
+											appStore.setHistoryMonth(date);
+										}}
+										onHistoryDaySelect={(dayKey, date) => {
+											appStore.setHistoryDay(dayKey);
+											appStore.setHistoryMonth(monthStart(date));
+										}}
+										onOpenHistoryModal={openHistoryModal}
+										onDeleteEntry={(entry) => void smokeActions.deleteEntry(entry)}
+									/>
+								) : null}
 
-									{tab === 'history' ? (
-										<HistoryPage
-											historyMonth={historyMonth}
-											selectedHistoryDay={selectedHistoryDay}
-											historyDaysWithEntries={historyDaysWithEntries}
-											selectedHistoryEntries={selectedHistoryEntries}
-											historyLoading={historyLoading}
-											onHistoryMonthChange={(date) => {
-												appStore.setHistoryMonth(date);
-											}}
-											onHistoryDaySelect={(dayKey, date) => {
-												appStore.setHistoryDay(dayKey);
-												appStore.setHistoryMonth(monthStart(date));
-											}}
-											onOpenHistoryModal={openHistoryModal}
-											onDeleteEntry={(entry) => void smokeActions.deleteEntry(entry)}
-										/>
-									) : null}
-
-									{tab === 'settings' ? (
-										<SettingsPage
-											userDocument={userDocument}
-											evenName={userDocument.providers.even?.name || evenUser.name}
-											canonicalUid={canonicalUid}
-											authMode={authMode}
-											effectiveGoogleEmail={effectiveGoogleEmail}
-											onExport={() => void smokeActions.exportLogs()}
-											onSignOut={() => void resetAuthMode()}
-											onDeleteAll={() => void smokeActions.deleteAll()}
-										/>
-									) : null}
-								</div>
-
-								<BottomTabBar
-									activeTab={tab}
-									onChange={(next) => {
-										startTransition(() => {
-											appStore.setTab(next);
-										});
-									}}
-								/>
+								{tab === 'settings' ? (
+									<SettingsPage
+										userDocument={userDocument}
+										evenName={userDocument.providers.even?.name || evenUser.name}
+										canonicalUid={canonicalUid}
+										authMode={authMode}
+										effectiveGoogleEmail={effectiveGoogleEmail}
+										onExport={() => void smokeActions.exportLogs()}
+										onSignOut={() => void resetAuthMode()}
+										onDeleteAll={() => void smokeActions.deleteAll()}
+									/>
+								) : null}
 							</div>
-						</div>
+
+							<BottomTabBar
+								activeTab={tab}
+								onChange={(next) => {
+									startTransition(() => {
+										appStore.setTab(next);
+									});
+								}}
+							/>
+						</AppShell>
 
 						<AddSmokeModal
 							open={historyModalOpen}

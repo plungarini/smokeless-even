@@ -15,11 +15,10 @@
 import { type FirebaseApp, getApps, initializeApp } from 'firebase/app';
 import {
 	type Auth,
-	browserPopupRedirectResolver,
-	getAuth,
 	inMemoryPersistence,
 	initializeAuth,
 	onAuthStateChanged,
+	type PopupRedirectResolver,
 	type User,
 } from 'firebase/auth';
 import {
@@ -38,24 +37,19 @@ let functionsInstance: Functions | null = null;
 
 function ensureApp(): FirebaseApp {
 	if (appInstance) return appInstance;
-	appInstance = getApps().length > 0 ? getApps()[0]! : initializeApp(env.firebaseConfig);
+	appInstance = getApps().find((app) => app.name === '[DEFAULT]') ?? initializeApp(env.firebaseConfig);
 	return appInstance;
 }
 
-export function getFirebaseAuth(): Auth {
-	if (authInstance) return authInstance;
-	const app = ensureApp();
-	try {
-		// Use in-memory persistence because browser IndexedDB is wiped on
-		// every WebView restart inside Even Hub. We manage our own durable
-		// session via Bridge Local Storage + Cloud Function custom tokens.
-		authInstance = initializeAuth(app, {
-			persistence: inMemoryPersistence,
-			popupRedirectResolver: browserPopupRedirectResolver,
-		});
-	} catch {
-		authInstance = getAuth(app);
-	}
+/**
+ * The app signs in with custom tokens only, so it passes no popup resolver and that code stays out of
+ * its bundle. The linker page passes one on its first call.
+ */
+export function getFirebaseAuth(popupRedirectResolver?: PopupRedirectResolver): Auth {
+	// Use in-memory persistence because browser IndexedDB is wiped on
+	// every WebView restart inside Even Hub. We manage our own durable
+	// session via Bridge Local Storage + Cloud Function custom tokens.
+	authInstance ??= initializeAuth(ensureApp(), { persistence: inMemoryPersistence, popupRedirectResolver });
 	return authInstance;
 }
 

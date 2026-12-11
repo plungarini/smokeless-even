@@ -2,11 +2,10 @@ import { computeLongestCessation } from '../domain/calculations';
 import type {
 	AuthAccountInfo,
 	EvenUserInfo,
-	HistoryDayGroup,
 	SmokeLogEntry,
 	UserDocument,
 } from '../domain/types';
-import { addDays, parseDayKey, startOfDay, toDayKey, toMonthKey } from '../lib/time';
+import { addDays, startOfDay, toDayKey, toMonthKey } from '../lib/time';
 import { bridgeStorageGet, bridgeStorageRemove, bridgeStorageSet } from './bridge-storage';
 
 // ── Storage keys ───────────────────────────────────────────────────
@@ -90,7 +89,20 @@ interface StoredUserDocument {
 	};
 }
 
-async function readLogs(uid: string): Promise<StoredLogEntry[]> {
+/** Reads asked for at the same moment (as at boot) share one trip over the bridge. */
+const pendingLogs = new Map<string, Promise<StoredLogEntry[]>>();
+
+function readLogs(uid: string): Promise<StoredLogEntry[]> {
+	const joined = pendingLogs.get(uid);
+	if (joined) return joined;
+	const read: Promise<StoredLogEntry[]> = loadLogs(uid).finally(() => {
+		if (pendingLogs.get(uid) === read) pendingLogs.delete(uid);
+	});
+	pendingLogs.set(uid, read);
+	return read;
+}
+
+async function loadLogs(uid: string): Promise<StoredLogEntry[]> {
 	const raw = await bridgeStorageGet(logsKey(uid));
 	if (!raw) return [];
 	try {
@@ -103,6 +115,8 @@ async function readLogs(uid: string): Promise<StoredLogEntry[]> {
 
 async function writeLogs(uid: string, entries: StoredLogEntry[]): Promise<void> {
 	await bridgeStorageSet(logsKey(uid), JSON.stringify(entries));
+	// A read still on its way may hold the old history: later callers must not join it.
+	pendingLogs.delete(uid);
 	notify(logsListeners, uid);
 }
 
@@ -271,15 +285,19 @@ export function subscribeToUserDocument(
 	return unsub;
 }
 
-export function subscribeToTodayCount(uid: string, onValue: (count: number) => void): () => void {
-	const emit = async () => {
-		const entries = await fetchAllLogEntries(uid);
-		const today = toDayKey(new Date());
-		onValue(entries.filter((e) => toDayKey(e.timestamp) === today).length);
-	};
-	const unsub = addListener(logsListeners, uid, () => void emit());
-	void emit();
+function subscribeToLogs(uid: string, onValue: (entries: SmokeLogEntry[]) => void): () => void {
+	const emit = () => void fetchAllLogEntries(uid).then(onValue);
+	const unsub = addListener(logsListeners, uid, emit);
+	emit();
 	return unsub;
+}
+
+export function subscribeToRecentLogs(uid: string, since: Date, onValue: (entries: SmokeLogEntry[]) => void): () => void {
+	return subscribeToLogs(uid, (entries) => onValue(entries.filter((entry) => entry.timestamp >= since)));
+}
+
+export function subscribeToLatestLog(uid: string, onValue: (entry: SmokeLogEntry | null) => void): () => void {
+	return subscribeToLogs(uid, (entries) => onValue(entries[entries.length - 1] ?? null));
 }
 
 export async function fetchLastLogEntry(uid: string): Promise<SmokeLogEntry | null> {
@@ -339,6 +357,7 @@ export async function deleteLogEntry(uid: string, logId: string): Promise<void> 
 
 export async function deleteAllUserData(uid: string): Promise<void> {
 	await bridgeStorageRemove(logsKey(uid));
+	pendingLogs.delete(uid);
 	await bridgeStorageRemove(userKey(uid));
 	notify(logsListeners, uid);
 	notify(userDocListeners, uid);
@@ -358,30 +377,6 @@ export async function exportLogs(
 				intervalSincePrevious: e.intervalSincePrevious,
 			})),
 	};
-}
-
-// History pagination is a no-op in Local mode — we always return everything
-// since Bridge Storage reads are cheap and total volume is small.
-export type LocalHistoryCursor = null;
-
-export async function fetchHistoryPage(
-	uid: string,
-	_cursor: LocalHistoryCursor,
-): Promise<{ groups: HistoryDayGroup[]; cursor: LocalHistoryCursor; hasMore: boolean }> {
-	const entries = await fetchAllLogEntries(uid);
-	const descending = [...entries].sort((a, b) => b.timestamp.getTime() - a.timestamp.getTime());
-	const groups: HistoryDayGroup[] = [];
-	for (const entry of descending) {
-		const dayKey = toDayKey(entry.timestamp);
-		const last = groups[groups.length - 1];
-		if (!last || last.dayKey !== dayKey) {
-			groups.push({ dayKey, date: parseDayKey(dayKey), count: 0, entries: [] });
-		}
-		const current = groups[groups.length - 1]!;
-		current.entries.push(entry);
-		current.count += 1;
-	}
-	return { groups, cursor: null, hasMore: false };
 }
 
 // ── Targeted page-specific queries ──────────────────────────────────
@@ -437,28 +432,4 @@ export async function fetchMonthDayKeys(uid: string, monthDate: Date): Promise<s
 		if (key.startsWith(prefix)) seen.add(key);
 	}
 	return [...seen];
-}
-
-export async function fetchDailyStats(uid: string, days = 365): Promise<Record<string, number>> {
-	const entries = await fetchAllLogEntries(uid);
-	const start = addDays(new Date(), -(days - 1));
-	const counts: Record<string, number> = {};
-	for (const entry of entries) {
-		if (entry.timestamp < start) continue;
-		const key = toDayKey(entry.timestamp);
-		counts[key] = (counts[key] ?? 0) + 1;
-	}
-	return counts;
-}
-
-export async function fetchMonthlyStats(uid: string, months = 18): Promise<Record<string, number>> {
-	const entries = await fetchAllLogEntries(uid);
-	const start = new Date(new Date().getFullYear(), new Date().getMonth() - (months - 1), 1);
-	const counts: Record<string, number> = {};
-	for (const entry of entries) {
-		if (entry.timestamp < start) continue;
-		const key = toMonthKey(entry.timestamp);
-		counts[key] = (counts[key] ?? 0) + 1;
-	}
-	return counts;
 }

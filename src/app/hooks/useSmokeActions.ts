@@ -29,7 +29,7 @@ export function useSmokeActions(onToast: (message: string) => void) {
 
 	const exportLogs = useEffectEvent(async () => {
 		const payload = await appStore.exportLogs();
-		if (!payload) return;
+		if (!payload) return onToast('Could not export. Check your connection.');
 		downloadJson(`smokeless-export-${toDayKey(new Date())}.json`, payload);
 		onToast('Export ready');
 	});

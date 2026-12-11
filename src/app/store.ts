@@ -21,6 +21,7 @@ import {
 	fetchMonthDayKeys,
 	fetchTodayEntries,
 } from '../services/db.service';
+import { limits, SlowError, withinLimit } from './limits';
 
 export interface AppState {
 	// Phase / bootstrap status
@@ -45,6 +46,9 @@ export interface AppState {
 	monthDayKeys: string[];
 	historyLoading: boolean;
 	todayCount: number;
+	/** False until the first real value arrives, so nothing downstream reports placeholder zeros. */
+	todayCountLoaded: boolean;
+	recentCountsLoaded: boolean;
 
 	// UX navigation (shared between web + glasses)
 	tab: AppTab;
@@ -61,6 +65,9 @@ export interface AppState {
 
 	// Fast-path last smoke (hydrated before full logs load)
 	lastSmokeAt: Date | null;
+
+	/** The usual from the cached snapshot, shown until the recent counts have loaded. */
+	snapshotAverage: number | null;
 }
 
 const initialState: AppState = {
@@ -83,6 +90,8 @@ const initialState: AppState = {
 	monthDayKeys: [],
 	historyLoading: false,
 	todayCount: 0,
+	todayCountLoaded: false,
+	recentCountsLoaded: false,
 
 	tab: 'home',
 	statsPeriod: 'week',
@@ -94,6 +103,7 @@ const initialState: AppState = {
 
 	today: toDayKey(new Date()),
 	lastSmokeAt: null,
+	snapshotAverage: null,
 };
 
 type Listener = () => void;
@@ -144,6 +154,26 @@ export class AppStore {
 		this.commit({ ...this.state, bootstrapErrorDetail: detail });
 	}
 
+	// ── Boot ──────────────────────────────────────────────────────────
+
+	/**
+	 * Puts last session's numbers on screen. No account is set and nothing is marked as loaded,
+	 * so nothing can be written and the widget keeps what it has.
+	 */
+	showCached(data: Pick<AppState, 'todayCount' | 'lastSmokeAt' | 'userDocument' | 'snapshotAverage'>): void {
+		this.commit({ ...this.state, ...data, phase: 'cached', statusMessage: null });
+	}
+
+	/** The real account and its home numbers, in one step: from here on the app can be used. */
+	commitBoot(data: Partial<AppState> & Pick<AppState, 'accountInfo' | 'canonicalUid' | 'userDocument' | 'lastSmokeAt'>): void {
+		this.commit({ ...this.state, ...data, phase: 'ready', statusMessage: null, bootstrapErrorDetail: null });
+	}
+
+	/** A change reported by the live listeners. */
+	applyLive(patch: Partial<AppState>): void {
+		this.commit({ ...this.state, ...patch });
+	}
+
 	// ── Identity ──────────────────────────────────────────────────────
 
 	setEvenUser(user: EvenUserInfo | null): void {
@@ -174,7 +204,7 @@ export class AppStore {
 	}
 
 	setDailyStats(stats: Record<string, number>): void {
-		this.commit({ ...this.state, dailyStats: stats });
+		this.commit({ ...this.state, dailyStats: stats, recentCountsLoaded: true });
 	}
 
 	setMonthlyStats(stats: Record<string, number>): void {
@@ -199,7 +229,7 @@ export class AppStore {
 	}
 
 	setTodayCount(count: number): void {
-		this.commit({ ...this.state, todayCount: count });
+		this.commit({ ...this.state, todayCount: count, todayCountLoaded: true });
 	}
 
 	setHistoryLoading(loading: boolean): void {
@@ -290,6 +320,7 @@ export class AppStore {
 		this.commit({
 			...this.state,
 			today: dayKey,
+			todayEntries: this.state.todayEntries.filter((entry) => toDayKey(entry.timestamp) === dayKey),
 			// Re-derive todayCount from dailyStats for the new day.
 			todayCount: this.state.dailyStats[dayKey] ?? 0,
 		});
@@ -322,10 +353,12 @@ export class AppStore {
 		const now = new Date();
 
 		try {
-			await dbAddSmoke(canonicalUid, now);
-			await this.refreshAfterMutation(canonicalUid);
+			await withinLimit(dbAddSmoke(canonicalUid, now), limits.writeMs);
+			await this.refreshQuietly(canonicalUid);
 			return { ok: true, loggedAt: now };
 		} catch (error) {
+			// Queued, not lost: saying "failed" would get it logged twice.
+			if (error instanceof SlowError) return { ok: false, errorMessage: 'Not synced yet. Keep the app open.' };
 			console.error('[Smokeless] add smoke failed', error);
 			return { ok: false, errorMessage: 'Could not log smoke.' };
 		} finally {
@@ -341,9 +374,9 @@ export class AppStore {
 		this.setMutating(true);
 		try {
 			const entryDate = combineDateAndTime(dateInputValue, timeInputValue);
-			await dbAddSmoke(canonicalUid, entryDate);
+			const queued = await isQueued(dbAddSmoke(canonicalUid, entryDate));
 			this.setHistoryDay(dateInputValue);
-			await this.refreshAfterMutation(canonicalUid, dateInputValue);
+			if (!queued) await this.refreshQuietly(canonicalUid, dateInputValue);
 			return true;
 		} catch (error) {
 			console.error('[Smokeless] add past entry failed', error);
@@ -358,14 +391,28 @@ export class AppStore {
 		if (!canonicalUid || mutating) return false;
 		this.setMutating(true);
 		try {
-			await dbDeleteEntry(canonicalUid, id);
-			await this.refreshAfterMutation(canonicalUid);
+			const queued = await isQueued(dbDeleteEntry(canonicalUid, id));
+			if (!queued) await this.refreshQuietly(canonicalUid);
 			return true;
 		} catch (error) {
 			console.error('[Smokeless] delete entry failed', error);
 			return false;
 		} finally {
 			this.setMutating(false);
+		}
+	}
+
+	/** Deletes the newest smoke of today. Today's list is only loaded after a change, so it is read here. */
+	async undoLastLog(): Promise<boolean> {
+		const { canonicalUid } = this.state;
+		if (!canonicalUid) return false;
+		try {
+			const entries = await fetchTodayEntries(canonicalUid);
+			const last = entries[entries.length - 1];
+			return last ? await this.deleteEntry(last.id) : false;
+		} catch (error) {
+			console.error('[Smokeless] undo failed', error);
+			return false;
 		}
 	}
 
@@ -385,7 +432,7 @@ export class AppStore {
 		if (!canonicalUid) return false;
 		this.setMutating(true);
 		try {
-			await dbDeleteAll(canonicalUid);
+			await withinLimit(dbDeleteAll(canonicalUid), limits.writeMs * 6);
 			this.commit({
 				...this.state,
 				todayEntries: [],
@@ -395,7 +442,14 @@ export class AppStore {
 				historyDayEntries: [],
 				monthDayKeys: [],
 				todayCount: 0,
-				userDocument: null,
+				lastSmokeAt: null,
+				// The phone screens need a document: keep who the user is, drop what they smoked.
+				userDocument: this.state.userDocument && {
+					...this.state.userDocument,
+					longestEverCessation: 0,
+					todayMaxCessation: null,
+				},
+				snapshotAverage: null,
 			});
 			return true;
 		} catch (error) {
@@ -410,6 +464,13 @@ export class AppStore {
 	// Every write (add, delete) re-fetches fresh data from the database.
 	// No session-based incremental state — the DB is the single source of
 	// truth. The Firestore onSnapshot listener handles todayCount updates.
+
+	/** The write has happened: a failing or slow re-read must not turn it into an error. */
+	private async refreshQuietly(uid: string, extraDayKey?: string): Promise<void> {
+		await withinLimit(this.refreshAfterMutation(uid, extraDayKey), limits.writeMs).catch((error) =>
+			console.warn('[Smokeless] refresh after a change failed', error),
+		);
+	}
 
 	private async refreshAfterMutation(uid: string, extraDayKey?: string): Promise<void> {
 		const { tab, selectedHistoryDay, historyMonth } = this.state;
@@ -430,8 +491,23 @@ export class AppStore {
 			]);
 		}
 
+		// The account changed while reading: this belongs to the old one.
+		if (this.state.canonicalUid !== uid) return;
+
+		// Past days come from dailyStats (stats, usual, widget week): patch the days this change touched.
+		const dailyStats = { ...this.state.dailyStats };
+		const setDay = (dayKey: string, count: number) => {
+			if (count > 0) dailyStats[dayKey] = count;
+			else delete dailyStats[dayKey];
+		};
+		setDay(this.state.today, todayEntries.length);
+		if (targetDayKey && targetDayKey !== this.state.today && historyDayEntries !== this.state.historyDayEntries) {
+			setDay(targetDayKey, historyDayEntries.length);
+		}
+
 		this.commit({
 			...this.state,
+			dailyStats,
 			todayEntries,
 			lastSmokeAt: lastEntry?.timestamp ?? null,
 			historyDayEntries,
@@ -439,19 +515,32 @@ export class AppStore {
 		});
 	}
 
-	// ── Full reset (used by rebootForUid) ─────────────────────────────
+	// ── Full reset (reboot, sign-out, mode switch) ────────────────────
 
-	resetForReboot(): void {
+	/** Drops everything that belongs to an account, in one step. */
+	resetForReboot(phase: HudPhase = 'booting', authMode: AuthMode | null = this.state.authMode): void {
 		this.commit({
 			...initialState,
+			phase,
+			authMode,
 			// Preserve UX preferences across reboot.
 			tab: this.state.tab,
 			statsPeriod: this.state.statsPeriod,
-			authMode: this.state.authMode,
 			today: toDayKey(new Date()),
 			selectedHistoryDay: toDayKey(new Date()),
 			historyMonth: monthStart(new Date()),
 		});
+	}
+}
+
+/** True when the write is still waiting for the server: it is applied here and will sync. */
+async function isQueued(write: Promise<unknown>): Promise<boolean> {
+	try {
+		await withinLimit(write, limits.writeMs);
+		return false;
+	} catch (error) {
+		if (error instanceof SlowError) return true;
+		throw error;
 	}
 }
 

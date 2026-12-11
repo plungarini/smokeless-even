@@ -24,11 +24,3 @@ export function useAppSelector<T>(
 	// (isEqual kept on the API for a future `useAppSelectorWith` helper.)
 	void isEqual;
 }
-
-/**
- * Convenience: select the entire state. Use sparingly — every store mutation
- * will re-render the component.
- */
-export function useAppState(): AppState {
-	return useAppSelector((s) => s);
-}

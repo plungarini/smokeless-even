@@ -70,7 +70,8 @@ export interface HistoryDayGroup {
 	entries: SmokeLogEntry[];
 }
 
-export type HudPhase = 'booting' | 'blocked' | 'ready' | 'onboarding';
+/** `cached`: last session's numbers are on screen while the real ones load. Nothing can be changed yet. */
+export type HudPhase = 'booting' | 'cached' | 'blocked' | 'ready' | 'onboarding';
 export type HudPendingAction = 'logSmoke' | 'loadMoreHistory' | null;
 export type HudStatsPeriod = 'week' | 'month' | 'year';
 
@@ -93,7 +94,8 @@ export interface HudStatsSummary {
 	comparisonLabel: string;
 	weightedAverage: number;
 	averageIntervalLabel: string;
-	series: HudSeriesDatum[];
+	averageIntervalMinutes: number | null;
+	series: Array<HudSeriesDatum & { isCurrent: boolean }>;
 }
 
 export interface HudHistoryDaySummary {

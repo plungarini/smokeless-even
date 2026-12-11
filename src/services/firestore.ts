@@ -7,8 +7,8 @@ import {
 	doc,
 	getDoc,
 	getDocs,
+	getDocsFromServer,
 	limit,
-	onSnapshot,
 	orderBy,
 	query,
 	serverTimestamp,
@@ -17,11 +17,9 @@ import {
 	where,
 	writeBatch,
 } from 'firebase/firestore';
-import { computeLongestCessation } from '../domain/calculations';
 import type {
 	AuthAccountInfo,
 	EvenUserInfo,
-	HistoryDayGroup,
 	SmokeLogEntry,
 	UserDocument,
 	UserEvenProvider,
@@ -29,9 +27,7 @@ import type {
 	UserPreferences,
 } from '../domain/types';
 import { getFirebaseDb } from '../lib/firebase';
-import { addDays, diffCalendarDays, parseDayKey, startOfDay, toDayKey, toMonthKey } from '../lib/time';
-
-export type HistoryCursor = QueryDocumentSnapshot | null;
+import { addDays, parseDayKey, startOfDay, toDayKey, toMonthKey } from '../lib/time';
 
 const DEFAULT_PREFERENCES: UserPreferences = {
 	locale: 'en',
@@ -39,11 +35,11 @@ const DEFAULT_PREFERENCES: UserPreferences = {
 	weekStart: 'Monday',
 };
 
-function userRef(uid: string) {
+export function userRef(uid: string) {
 	return doc(getFirebaseDb(), 'users', uid);
 }
 
-function logsRef(uid: string) {
+export function logsRef(uid: string) {
 	return collection(getFirebaseDb(), 'users', uid, 'logs');
 }
 
@@ -87,7 +83,7 @@ function mapGoogleProvider(value: unknown): UserGoogleProvider | null {
 	};
 }
 
-function mapUserDocument(snapshot: DocumentSnapshot): UserDocument | null {
+export function mapUserDocument(snapshot: DocumentSnapshot): UserDocument | null {
 	if (!snapshot.exists()) return null;
 
 	const data = snapshot.data({ serverTimestamps: 'estimate' }) ?? {};
@@ -117,7 +113,7 @@ function mapUserDocument(snapshot: DocumentSnapshot): UserDocument | null {
 	};
 }
 
-function mapLogSnapshot(snapshot: DocumentSnapshot | QueryDocumentSnapshot): SmokeLogEntry {
+export function mapLogSnapshot(snapshot: DocumentSnapshot | QueryDocumentSnapshot): SmokeLogEntry {
 	const data = snapshot.data() ?? {};
 	return {
 		id: snapshot.id,
@@ -145,90 +141,6 @@ function buildDefaultUserDocument(evenUser: EvenUserInfo): Omit<UserDocument, 'c
 			},
 		},
 	};
-}
-
-function buildEvenProvider(evenUser: EvenUserInfo): UserEvenProvider {
-	return {
-		uid: evenUser.uid,
-		name: evenUser.name,
-		avatar: evenUser.avatar,
-		country: evenUser.country,
-		linkedAt: new Date(),
-	};
-}
-
-function buildGoogleProvider(account: AuthAccountInfo): UserGoogleProvider | null {
-	if (account.authProvider !== 'google') return null;
-	return {
-		uid: account.uid,
-		email: account.googleEmail,
-		displayName: account.googleDisplayName,
-		linkedAt: new Date(),
-	};
-}
-
-function mergeProviders(
-	target: UserDocument['providers'],
-	source: UserDocument['providers'],
-	evenUser: EvenUserInfo,
-	account: AuthAccountInfo | null,
-): UserDocument['providers'] {
-	return {
-		google:
-			buildGoogleProvider(
-				account ?? { uid: '', authProvider: 'local', googleEmail: '', googleDisplayName: '', isAnonymous: true },
-			) ??
-			target.google ??
-			source.google,
-		even: buildEvenProvider(evenUser) ?? target.even ?? source.even,
-	};
-}
-
-function mergeUserDocuments(
-	target: UserDocument | null,
-	source: UserDocument | null,
-	evenUser: EvenUserInfo,
-	account: AuthAccountInfo | null,
-): Omit<UserDocument, 'createdAt' | 'updatedAt'> {
-	const fallback = buildDefaultUserDocument(evenUser);
-	return {
-		longestEverCessation: target?.longestEverCessation ?? source?.longestEverCessation ?? fallback.longestEverCessation,
-		todayMaxCessation: target?.todayMaxCessation ?? source?.todayMaxCessation ?? fallback.todayMaxCessation,
-		preferences: target?.preferences ?? source?.preferences ?? fallback.preferences,
-		providers: mergeProviders(
-			target?.providers ?? fallback.providers,
-			source?.providers ?? fallback.providers,
-			evenUser,
-			account,
-		),
-	};
-}
-
-function dedupeLogs(entries: SmokeLogEntry[]): SmokeLogEntry[] {
-	const byTimestamp = new Map<string, SmokeLogEntry>();
-
-	for (const entry of entries) {
-		const key = entry.timestamp.toISOString();
-		if (!byTimestamp.has(key)) {
-			byTimestamp.set(key, entry);
-		}
-	}
-
-	return [...byTimestamp.values()].sort((left, right) => left.timestamp.getTime() - right.timestamp.getTime());
-}
-
-export function rebuildIntervals(entries: SmokeLogEntry[]): SmokeLogEntry[] {
-	const sorted = [...entries].sort((left, right) => left.timestamp.getTime() - right.timestamp.getTime());
-	return sorted.map((entry, index) => {
-		const previous = sorted[index - 1];
-		return {
-			id: entry.id,
-			timestamp: entry.timestamp,
-			intervalSincePrevious: previous
-				? Math.max(0, Math.round((entry.timestamp.getTime() - previous.timestamp.getTime()) / 1000))
-				: null,
-		};
-	});
 }
 
 function buildTodayMaxCessation(
@@ -265,69 +177,16 @@ function buildTodayMaxCessation(
 	};
 }
 
-function buildDailyCounts(entries: SmokeLogEntry[]): Record<string, number> {
-	const counts: Record<string, number> = {};
-	for (const entry of entries) {
-		const dayKey = toDayKey(entry.timestamp);
-		counts[dayKey] = (counts[dayKey] ?? 0) + 1;
-	}
-	return counts;
-}
-
-function buildMonthlyCounts(entries: SmokeLogEntry[]): Record<string, number> {
-	const counts: Record<string, number> = {};
-	for (const entry of entries) {
-		const monthKey = toMonthKey(entry.timestamp);
-		counts[monthKey] = (counts[monthKey] ?? 0) + 1;
-	}
-	return counts;
-}
-
-export function deriveStatsFromLogs(entries: SmokeLogEntry[]): {
-	daily: Record<string, number>;
-	monthly: Record<string, number>;
-	lastSmokeAt: Date | null;
-} {
-	const sorted = [...entries].sort((left, right) => left.timestamp.getTime() - right.timestamp.getTime());
-	return {
-		daily: buildDailyCounts(sorted),
-		monthly: buildMonthlyCounts(sorted),
-		lastSmokeAt: sorted[sorted.length - 1]?.timestamp ?? null,
-	};
-}
-
-function buildHistoryGroups(entries: SmokeLogEntry[]): HistoryDayGroup[] {
-	const groups: HistoryDayGroup[] = [];
-	const descending = [...entries].sort((left, right) => right.timestamp.getTime() - left.timestamp.getTime());
-
-	for (const entry of descending) {
-		const dayKey = toDayKey(entry.timestamp);
-		const existing = groups[groups.length - 1];
-		if (!existing || existing.dayKey !== dayKey) {
-			groups.push({
-				dayKey,
-				date: parseDayKey(dayKey),
-				count: 0,
-				entries: [],
-			});
-		}
-		const group = groups[groups.length - 1]!;
-		group.entries.push(entry);
-		group.count += 1;
-	}
-
-	return groups;
-}
-
+/** Whole-history reads ask the server: offline, memory holds only part of it. */
 async function getLogPage(uid: string, pageSize: number, cursor: QueryDocumentSnapshot | null) {
 	return cursor
-		? getDocs(query(logsRef(uid), orderBy('timestamp', 'desc'), startAfter(cursor), limit(pageSize)))
-		: getDocs(query(logsRef(uid), orderBy('timestamp', 'desc'), limit(pageSize)));
+		? getDocsFromServer(query(logsRef(uid), orderBy('timestamp', 'desc'), startAfter(cursor), limit(pageSize)))
+		: getDocsFromServer(query(logsRef(uid), orderBy('timestamp', 'desc'), limit(pageSize)));
 }
 
 async function clearLogs(uid: string): Promise<void> {
 	while (true) {
-		const snapshot = await getDocs(query(logsRef(uid), orderBy('timestamp'), limit(200)));
+		const snapshot = await getDocsFromServer(query(logsRef(uid), orderBy('timestamp'), limit(200)));
 		if (snapshot.empty) break;
 
 		const batch = writeBatch(getFirebaseDb());
@@ -336,63 +195,6 @@ async function clearLogs(uid: string): Promise<void> {
 
 		if (snapshot.size < 200) break;
 	}
-}
-
-async function rewriteLogs(uid: string, entries: SmokeLogEntry[]): Promise<void> {
-	await clearLogs(uid);
-	const rebuilt = rebuildIntervals(entries);
-	for (let index = 0; index < rebuilt.length; index += 200) {
-		const batch = writeBatch(getFirebaseDb());
-		for (const entry of rebuilt.slice(index, index + 200)) {
-			const ref = entry.id ? doc(getFirebaseDb(), 'users', uid, 'logs', entry.id) : doc(logsRef(uid));
-			batch.set(ref, {
-				timestamp: entry.timestamp,
-				intervalSincePrevious: entry.intervalSincePrevious,
-			});
-		}
-		await batch.commit();
-	}
-}
-
-async function updateUserMetrics(uid: string, entries: SmokeLogEntry[]): Promise<void> {
-	const now = new Date();
-	await setDoc(
-		userRef(uid),
-		{
-			longestEverCessation: Math.round((computeLongestCessation(entries, now) ?? 0) / 1000),
-			todayMaxCessation: buildTodayMaxCessation(entries, now)
-				? {
-						value: buildTodayMaxCessation(entries, now)!.value,
-						lastUpdated: buildTodayMaxCessation(entries, now)!.lastUpdated,
-					}
-				: null,
-			updatedAt: serverTimestamp(),
-		},
-		{ merge: true },
-	);
-}
-
-export async function fetchUserDocument(uid: string): Promise<UserDocument | null> {
-	const snapshot = await getDoc(userRef(uid));
-	return mapUserDocument(snapshot);
-}
-
-export function subscribeToUserDocument(uid: string, onValue: (document: UserDocument | null) => void): () => void {
-	return onSnapshot(userRef(uid), (snapshot) => {
-		onValue(mapUserDocument(snapshot));
-	});
-}
-
-export function subscribeToTodayCount(uid: string, onValue: (count: number) => void): () => void {
-	const now = new Date();
-	const dayStart = startOfDay(now);
-	const dayEnd = addDays(dayStart, 1);
-	return onSnapshot(
-		query(logsRef(uid), where('timestamp', '>=', dayStart), where('timestamp', '<', dayEnd), orderBy('timestamp')),
-		(snapshot) => {
-			onValue(snapshot.size);
-		},
-	);
 }
 
 export async function fetchLastLogEntry(uid: string): Promise<SmokeLogEntry | null> {
@@ -422,34 +224,20 @@ export async function fetchAllLogEntries(uid: string): Promise<SmokeLogEntry[]> 
 
 export async function ensureCanonicalUserData(firebaseUid: string, evenUser: EvenUserInfo): Promise<void> {
 	const defaults = buildDefaultUserDocument(evenUser);
+	const existing = (await getDoc(userRef(firebaseUid))).data() ?? {};
 	// NOTE: longestEverCessation and todayMaxCessation are intentionally excluded here.
-	// They are computed values managed exclusively by updateUserMetrics (called on every
-	// addSmokeEntry / deleteLogEntry). Writing defaults here would reset them on every boot.
+	// They are computed values managed exclusively by updateUserMetricsFast (called on every
+	// addSmokeEntry). Writing defaults here would reset them on every boot.
+	// The Google provider is written by upsertAuthProviderFields, which runs alongside this.
 	await setDoc(
 		userRef(firebaseUid),
 		{
-			preferences: defaults.preferences,
+			// Set once: these belong to the account, not to this boot.
+			...(existing.preferences ? {} : { preferences: defaults.preferences }),
+			...(existing.createdAt ? {} : { createdAt: serverTimestamp() }),
 			providers: {
-				google: defaults.providers.google,
 				even: {
 					...defaults.providers.even,
-					linkedAt: serverTimestamp(),
-				},
-			},
-			createdAt: serverTimestamp(),
-			updatedAt: serverTimestamp(),
-		},
-		{ merge: true },
-	);
-}
-
-export async function upsertEvenProfileFields(uid: string, evenUser: EvenUserInfo): Promise<void> {
-	await setDoc(
-		userRef(uid),
-		{
-			providers: {
-				even: {
-					...buildEvenProvider(evenUser),
 					linkedAt: serverTimestamp(),
 				},
 			},
@@ -476,46 +264,6 @@ export async function upsertAuthProviderFields(uid: string, account: AuthAccount
 		},
 		{ merge: true },
 	);
-}
-
-export async function mergeUserData(
-	sourceUid: string,
-	targetUid: string,
-	evenUser: EvenUserInfo,
-	account: AuthAccountInfo | null = null,
-): Promise<void> {
-	if (!sourceUid || !targetUid || sourceUid === targetUid) {
-		if (targetUid && account) {
-			await upsertAuthProviderFields(targetUid, account);
-		}
-		return;
-	}
-
-	const [targetDocument, sourceDocument, targetLogs, sourceLogs] = await Promise.all([
-		fetchUserDocument(targetUid),
-		fetchUserDocument(sourceUid),
-		fetchAllLogEntries(targetUid),
-		fetchAllLogEntries(sourceUid),
-	]);
-
-	const mergedDocument = mergeUserDocuments(targetDocument, sourceDocument, evenUser, account);
-	const mergedLogs = rebuildIntervals(dedupeLogs([...targetLogs, ...sourceLogs]));
-
-	await rewriteLogs(targetUid, mergedLogs);
-	await setDoc(
-		userRef(targetUid),
-		{
-			longestEverCessation: mergedDocument.longestEverCessation,
-			todayMaxCessation: mergedDocument.todayMaxCessation,
-			preferences: mergedDocument.preferences,
-			providers: mergedDocument.providers,
-			createdAt: targetDocument?.createdAt ?? sourceDocument?.createdAt ?? serverTimestamp(),
-			updatedAt: serverTimestamp(),
-		},
-		{ merge: true },
-	);
-	await updateUserMetrics(targetUid, mergedLogs);
-	await deleteAllUserData(sourceUid);
 }
 
 /**
@@ -652,65 +400,6 @@ export async function deleteLogEntry(uid: string, logId: string): Promise<void> 
 	// expensive full-history recompute to keep the UI responsive.
 }
 
-export async function fetchHistoryPage(
-	uid: string,
-	cursor: HistoryCursor,
-): Promise<{ groups: HistoryDayGroup[]; cursor: HistoryCursor; hasMore: boolean }> {
-	const groups: HistoryDayGroup[] = [];
-	let lastProcessed: QueryDocumentSnapshot | null = cursor;
-	let nextCursor: QueryDocumentSnapshot | null = cursor;
-	let hasMore = false;
-	let pendingCursor = cursor;
-
-	while (groups.length < 30) {
-		const snapshot = await getLogPage(uid, 200, pendingCursor);
-		if (snapshot.empty) {
-			nextCursor = null;
-			hasMore = false;
-			break;
-		}
-
-		let reachedLimit = false;
-
-		for (const docSnapshot of snapshot.docs) {
-			const log = mapLogSnapshot(docSnapshot);
-			lastProcessed = docSnapshot;
-			const dayKey = toDayKey(log.timestamp);
-			const lastGroup = groups[groups.length - 1];
-
-			if (!lastGroup || lastGroup.dayKey !== dayKey) {
-				if (groups.length === 30) {
-					reachedLimit = true;
-					break;
-				}
-				groups.push({
-					dayKey,
-					date: parseDayKey(dayKey),
-					count: 0,
-					entries: [],
-				});
-			}
-
-			const currentGroup = groups[groups.length - 1]!;
-			currentGroup.entries.push(log);
-			currentGroup.count += 1;
-		}
-
-		if (reachedLimit) {
-			nextCursor = lastProcessed;
-			hasMore = true;
-			break;
-		}
-
-		pendingCursor = snapshot.docs[snapshot.docs.length - 1] ?? null;
-		nextCursor = pendingCursor;
-		hasMore = snapshot.size === 200;
-		if (snapshot.size < 200) break;
-	}
-
-	return { groups, cursor: nextCursor, hasMore };
-}
-
 export async function exportLogs(
 	uid: string,
 ): Promise<{ exportedAt: string; logs: Array<Record<string, string | number | null>> }> {
@@ -730,15 +419,6 @@ export async function exportLogs(
 export async function deleteAllUserData(uid: string): Promise<void> {
 	await clearLogs(uid);
 	await deleteDoc(userRef(uid));
-}
-
-export function getHistoryEntriesForMonth(groups: HistoryDayGroup[], month: Date): SmokeLogEntry[] {
-	const monthKey = toMonthKey(month);
-	return groups.flatMap((group) => (group.dayKey.startsWith(monthKey) ? group.entries : []));
-}
-
-export function deriveHistoryGroupsFromLogs(entries: SmokeLogEntry[]): HistoryDayGroup[] {
-	return buildHistoryGroups(entries);
 }
 
 // ── Targeted page-specific queries ──────────────────────────────────
@@ -808,18 +488,4 @@ export async function fetchMonthDayKeys(uid: string, monthDate: Date): Promise<s
 		seen.add(toDayKey(entry.timestamp));
 	}
 	return [...seen];
-}
-
-export async function fetchDailyStats(uid: string, days = 365): Promise<Record<string, number>> {
-	const entries = await fetchAllLogEntries(uid);
-	const start = addDays(new Date(), -(days - 1));
-	const { daily } = deriveStatsFromLogs(entries.filter((entry) => diffCalendarDays(entry.timestamp, start) >= 0));
-	return daily;
-}
-
-export async function fetchMonthlyStats(uid: string, months = 18): Promise<Record<string, number>> {
-	const entries = await fetchAllLogEntries(uid);
-	const start = new Date(new Date().getFullYear(), new Date().getMonth() - (months - 1), 1);
-	const { monthly } = deriveStatsFromLogs(entries.filter((entry) => entry.timestamp >= start));
-	return monthly;
 }

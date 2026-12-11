@@ -26,10 +26,6 @@ export function toMonthKey(date: Date): string {
 	return `${date.getFullYear()}-${pad(date.getMonth() + 1)}`;
 }
 
-export function toYearKey(date: Date): string {
-	return String(date.getFullYear());
-}
-
 export function parseDayKey(key: string): Date {
 	const [year, month, day] = key.split('-').map(Number);
 	return new Date(year, (month ?? 1) - 1, day ?? 1);
@@ -38,14 +34,6 @@ export function parseDayKey(key: string): Date {
 export function parseMonthKey(key: string): Date {
 	const [year, month] = key.split('-').map(Number);
 	return new Date(year, (month ?? 1) - 1, 1);
-}
-
-export function formatTimerLabel(date: Date | null, now = new Date()): string {
-	if (!date) return 'No logs yet';
-	const deltaMs = Math.max(0, now.getTime() - date.getTime());
-	const hours = Math.floor(deltaMs / (60 * 60 * 1000));
-	const minutes = Math.floor((deltaMs % (60 * 60 * 1000)) / (60 * 1000));
-	return `${hours}h ${minutes}m since last smoke`;
 }
 
 export function formatTimerClock(date: Date | null, now = new Date()): string {
@@ -65,29 +53,6 @@ export function formatDurationClock(durationMs: number | null): string {
 	const minutes = Math.floor((totalSeconds % 3600) / 60);
 	const seconds = totalSeconds % 60;
 	return `${pad(hours)}:${pad(minutes)}:${pad(seconds)}`;
-}
-
-export function formatHudLastSmoke(date: Date | null, now = new Date()): string {
-	if (!date) return 'none yet';
-	const deltaMs = Math.max(0, now.getTime() - date.getTime());
-	const hours = Math.floor(deltaMs / (60 * 60 * 1000));
-	const minutes = Math.floor((deltaMs % (60 * 60 * 1000)) / (60 * 1000));
-	return `${hours}h ${minutes}m`;
-}
-
-export function formatDayLabel(date: Date): string {
-	return date.toLocaleDateString([], {
-		weekday: 'short',
-		month: 'short',
-		day: 'numeric',
-	});
-}
-
-export function formatMonthLabel(date: Date): string {
-	return date.toLocaleDateString([], {
-		month: 'short',
-		year: '2-digit',
-	});
 }
 
 export function formatLongDate(date: Date): string {
@@ -117,38 +82,4 @@ export function combineDateAndTime(dateValue: string, timeValue: string): Date {
 	const [year, month, day] = dateValue.split('-').map(Number);
 	const [hours, minutes] = timeValue.split(':').map(Number);
 	return new Date(year, (month ?? 1) - 1, day ?? 1, hours ?? 0, minutes ?? 0, 0, 0);
-}
-
-const CURRENCY_BY_COUNTRY: Record<string, string> = {
-	AU: 'AUD',
-	BR: 'BRL',
-	CA: 'CAD',
-	CH: 'CHF',
-	CN: 'CNY',
-	DE: 'EUR',
-	ES: 'EUR',
-	FR: 'EUR',
-	GB: 'GBP',
-	IE: 'EUR',
-	IN: 'INR',
-	IT: 'EUR',
-	JP: 'JPY',
-	MX: 'MXN',
-	NL: 'EUR',
-	PT: 'EUR',
-	SE: 'SEK',
-	US: 'USD',
-};
-
-export function currencyForCountry(country: string): string {
-	return CURRENCY_BY_COUNTRY[country.toUpperCase()] ?? 'USD';
-}
-
-export function formatCurrency(amount: number, country: string): string {
-	const currency = currencyForCountry(country);
-	return new Intl.NumberFormat([], {
-		style: 'currency',
-		currency,
-		maximumFractionDigits: 2,
-	}).format(amount);
 }

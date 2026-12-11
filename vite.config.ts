@@ -1,3 +1,4 @@
+import { rmSync } from 'node:fs';
 import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
 import { defineConfig } from 'vite';
@@ -17,8 +18,17 @@ const evenHudFullReload = (): PluginOption => ({
   },
 });
 
+/** The screenshots in public/ are for the repo and the listing, not for the package. */
+const dropScreenshots = () => ({
+  name: 'drop-screenshots',
+  apply: 'build' as const,
+  closeBundle() {
+    rmSync('dist/screenshots', { recursive: true, force: true });
+  },
+});
+
 export default defineConfig({
-  plugins: [react(), tailwindcss(), evenHudFullReload()],
+  plugins: [react(), tailwindcss(), evenHudFullReload(), dropScreenshots()],
   base: './',
   server: {
     host: true,

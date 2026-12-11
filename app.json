@@ -9,19 +9,13 @@
 	"package_id": "com.plungarini.smokeless",
 	"permissions": [
 		{
-			"desc": "Smokeless needs network access for Google sign-in, Firebase sync and the Dashboard widget",
+			"desc": "Smokeless needs network access for Firebase sync and Google sign-in",
 			"name": "network",
 			"whitelist": [
-				"https://smokeless-even.plungarini.workers.dev",
 				"https://firestore.googleapis.com",
 				"https://identitytoolkit.googleapis.com",
 				"https://securetoken.googleapis.com",
-				"https://europe-west1-smokeless-eu.cloudfunctions.net",
-				"https://smokeless-eu.firebaseapp.com",
-				"https://apis.google.com",
-				"https://www.google.com",
-				"https://fonts.googleapis.com",
-				"https://fonts.gstatic.com"
+				"https://europe-west1-smokeless-eu.cloudfunctions.net"
 			]
 		}
 	],

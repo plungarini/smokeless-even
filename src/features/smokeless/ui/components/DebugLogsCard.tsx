@@ -1,4 +1,5 @@
-import { Button, Card } from 'even-toolkit/web';
+import { Button } from 'even-toolkit/web/button';
+import { Card } from 'even-toolkit/web/card';
 import { useMemo, useRef, useState } from 'react';
 import { clearDebugLogs, useDebugLogs, type DebugLogEntry } from '../../../../debug/logs';
 import { glassCardClass, sectionLabelClass } from '../styles';

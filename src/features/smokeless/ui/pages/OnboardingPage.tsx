@@ -1,7 +1,8 @@
-import { Button, Card } from 'even-toolkit/web';
+import { Button } from 'even-toolkit/web/button';
+import { Card } from 'even-toolkit/web/card';
 import { useEffect, useRef, useState } from 'react';
 import { completeOnboarding } from '../../../../app/bootstrap';
-import { runGoogleHandoff } from '../../../../services/google-handoff';
+import { loadCloud } from '../../../../services/load-cloud';
 import { appStore } from '../../../../app/store';
 
 /**
@@ -53,6 +54,7 @@ export function OnboardingPage() {
 		const controller = new AbortController();
 		abortRef.current = controller;
 		try {
+			const { runGoogleHandoff } = await loadCloud();
 			await runGoogleHandoff(evenUser.uid, {
 				onCode: (code, url) => {
 					setPairingCode(code);

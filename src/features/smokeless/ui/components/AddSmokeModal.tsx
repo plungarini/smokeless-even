@@ -1,4 +1,4 @@
-import { Button } from 'even-toolkit/web';
+import { Button } from 'even-toolkit/web/button';
 import { circleIconButtonClass, smokeInputClass } from '../styles';
 
 export function AddSmokeModal({

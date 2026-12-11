@@ -1,4 +1,5 @@
-import { Badge, Card } from 'even-toolkit/web';
+import { Badge } from 'even-toolkit/web/badge';
+import { Card } from 'even-toolkit/web/card';
 import type { StatsSeriesItem } from '../../lib/stats-series';
 import { StatsChart } from '../components/StatsChart';
 import { glassCardClass, segmentedButtonActiveClass, segmentedButtonBaseClass } from '../styles';

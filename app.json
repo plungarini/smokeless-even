@@ -1,6 +1,6 @@
 {
 	"author": "Pietro Lungarini",
-	"description": "Track cigarettes, follow a quit program, and log progress from Even Realities glasses.",
+	"description": "Track cigarettes and log progress from Even Realities glasses.",
 	"edition": "202601",
 	"entrypoint": "index.html",
 	"min_app_version": "2.5.0",

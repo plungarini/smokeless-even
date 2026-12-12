@@ -53,8 +53,20 @@ const dropWoffFallbacks = () => ({
   },
 });
 
+/** React's error messages link to react.dev, which the Even Hub review reports as an undeclared host. */
+const dropReactErrorUrl = () => ({
+  name: 'drop-react-error-url',
+  apply: 'build' as const,
+  renderChunk(code: string) {
+    const url = 'https://react.dev/errors/';
+    if (!code.includes(url)) return null;
+    // Same length, so the source maps stay exact.
+    return { code: code.replaceAll(url, 'React error number: '.padEnd(url.length)), map: null };
+  },
+});
+
 export default defineConfig({
-  plugins: [react(), tailwindcss(), evenHudFullReload(), compactFontTables(), dropScreenshots(), dropWoffFallbacks()],
+  plugins: [react(), tailwindcss(), evenHudFullReload(), compactFontTables(), dropScreenshots(), dropWoffFallbacks(), dropReactErrorUrl()],
   base: './',
   // The libraries repeat their licence header in every module: 130 KB of it. One notice stands for all.
   esbuild: { legalComments: 'none', banner: NOTICE },

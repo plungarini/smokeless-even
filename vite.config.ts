@@ -1,4 +1,4 @@
-import { rmSync } from 'node:fs';
+import { existsSync, readdirSync, rmSync } from 'node:fs';
 import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
 import { defineConfig } from 'vite';
@@ -41,8 +41,20 @@ const dropScreenshots = () => ({
   },
 });
 
+/** @fontsource lists a .woff fallback after each .woff2; every WebView loads the .woff2. */
+const dropWoffFallbacks = () => ({
+  name: 'drop-woff-fallbacks',
+  apply: 'build' as const,
+  closeBundle() {
+    if (!existsSync('dist/assets')) return;
+    for (const file of readdirSync('dist/assets')) {
+      if (file.endsWith('.woff')) rmSync(`dist/assets/${file}`);
+    }
+  },
+});
+
 export default defineConfig({
-  plugins: [react(), tailwindcss(), evenHudFullReload(), compactFontTables(), dropScreenshots()],
+  plugins: [react(), tailwindcss(), evenHudFullReload(), compactFontTables(), dropScreenshots(), dropWoffFallbacks()],
   base: './',
   // The libraries repeat their licence header in every module: 130 KB of it. One notice stands for all.
   esbuild: { legalComments: 'none', banner: NOTICE },
